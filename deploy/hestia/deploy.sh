@@ -7,6 +7,8 @@
 # public_html/backend and the web root is public_html/backend/public. An update is a fetch +
 # checkout in place; .env, vendor/, node_modules/ and storage/ are git-ignored and kept.
 # Only what is pushed to GitHub is deployed. Local edits on the server are discarded.
+# The build itself is deploy/hestia/site-deploy.sh, run as the web user; the Hestia Sites panel
+# runs the same script, so deploying from the panel or from here gives the same result.
 #
 # The first run on a server that still has the old layout (a copy of backend/ in public_html)
 # clones next to it, carries over .env and storage/, swaps the directories, moves the web root,
@@ -29,9 +31,13 @@ in_dir() { local d=$1; shift; runuser -u "$USER_NAME" -- bash -c "cd '$d' && $*"
 checkout() { # $1 = clone dir
   u git -C "$1" remote set-url origin "$REPO"
   u git -C "$1" fetch --quiet --prune --tags --force origin
-  local target=$REF
-  u git -C "$1" rev-parse --verify --quiet "origin/$REF^{commit}" >/dev/null && target="origin/$REF"
-  u git -C "$1" -c advice.detachedHead=false checkout --quiet --force --detach "$target"
+  # A branch is checked out as that local branch (as the Hestia Sites panel expects);
+  # a tag or commit is checked out detached.
+  if u git -C "$1" rev-parse --verify --quiet "origin/$REF^{commit}" >/dev/null; then
+    u git -C "$1" checkout --quiet --force -B "$REF" "origin/$REF"
+  else
+    u git -C "$1" -c advice.detachedHead=false checkout --quiet --force --detach "$REF"
+  fi
   u git -C "$1" clean -fdq   # untracked files only; ignored ones (.env, storage, vendor) stay
 }
 
@@ -42,14 +48,14 @@ if [[ -d $APP/.git ]]; then
   checkout "$CLONE"
 else
   echo "==> First git deploy: cloning $REPO"
-  [[ -f $APP/.env ]] || { echo "$APP/.env missing; run setup.sh first" >&2; exit 1; }
+  [[ -f $APP/.env ]] || { echo "$APP/.env missing; run setup.sh first" >&2; exit 1; }   # old layout keeps it here
   MIGRATE=1
   CLONE=$WEB/public_html.git-new
   rm -rf "$CLONE"
   u git clone --quiet "$REPO" "$CLONE"
   checkout "$CLONE"
   echo "    carrying over .env and storage/ from the old copy"
-  install -o "$USER_NAME" -g "$USER_NAME" -m 600 "$APP/.env" "$CLONE/backend/.env"
+  install -o "$USER_NAME" -g "$USER_NAME" -m 600 "$APP/.env" "$CLONE/.env"
   rsync -a "$APP/storage/" "$CLONE/backend/storage/"
   rm -f "$CLONE"/backend/storage/framework/{views,cache/data}/* 2>/dev/null || true
   chown -R "$USER_NAME:$USER_NAME" "$CLONE"
@@ -58,18 +64,6 @@ SRC=$CLONE/backend
 COMMIT=$(u git -C "$CLONE" rev-parse --short HEAD)
 echo "    $(u git -C "$CLONE" log -1 --format='%h %s (%cr)')"
 
-echo "==> Dependencies and dashboard assets"
-in_dir "$SRC" "COMPOSER_HOME=\$HOME/.composer composer install --no-dev --optimize-autoloader --no-interaction --quiet"
-in_dir "$SRC" "npm ci --no-audit --no-fund --loglevel=error && npm run build >/dev/null"
-
-echo "==> Chrome extension download"
-in_dir "$CLONE/extension" "node scripts/build.mjs >/dev/null"
-EXT_VERSION=$(node -p "require('$CLONE/extension/manifest.json').version")
-install -d -o "$USER_NAME" -g "$USER_NAME" -m 750 "$SRC/storage/app/private/extension"
-install -o "$USER_NAME" -g "$USER_NAME" -m 640 "$CLONE/extension/dist/ashlab-vpn-$EXT_VERSION.zip" "$SRC/storage/app/private/extension/ashlab-vpn-chrome.zip"
-echo "$EXT_VERSION" | u tee "$SRC/storage/app/private/extension/VERSION" >/dev/null
-find "$SRC/storage" "$SRC/bootstrap/cache" -type d -exec chmod 775 {} +
-
 if [[ $MIGRATE == 1 ]]; then
   echo "==> Switching the site to the git clone"
   OLD=$WEB/public_html.pre-git-$(date +%Y%m%d%H%M%S)
@@ -77,44 +71,25 @@ if [[ $MIGRATE == 1 ]]; then
   mv "$APP" "$OLD"
   mv "$CLONE" "$APP"
   CLONE=$APP; SRC=$APP/backend
-  # Serve backend/public; PHP may read all of public_html (Laravel lives above public/).
-  $H/v-change-web-domain-docroot "$USER_NAME" "$DOMAIN" "$DOMAIN" backend/public yes
+  # nginx include first: the docroot change restarts nginx, which must find the agent CA.
   if [[ -f $CONF/nginx.ssl.conf_ashlab_agent ]]; then
     sed -i "s#$APP/storage/#$SRC/storage/#g" "$CONF/nginx.ssl.conf_ashlab_agent"
-    if nginx -t 2>/dev/null; then systemctl reload nginx; else nginx -t; exit 1; fi
   fi
+  # Serve backend/public; PHP may read all of public_html (Laravel lives above public/).
+  $H/v-change-web-domain-docroot "$USER_NAME" "$DOMAIN" "$DOMAIN" backend/public yes
+  if nginx -t 2>/dev/null; then systemctl reload nginx; else nginx -t; exit 1; fi
   JOB=$($H/v-list-cron-jobs "$USER_NAME" plain | awk -F'\t' '/ashlab-schedule/ {print $1; exit}')
   [[ -n $JOB ]] && $H/v-delete-cron-job "$USER_NAME" "$JOB" no
   $H/v-add-cron-job "$USER_NAME" '*' '*' '*' '*' '*' "cd $SRC && php artisan schedule:run >/dev/null 2>&1 # ashlab-schedule"
   echo "    old copy kept at $OLD (delete it once the site is confirmed working)"
 fi
 
-echo "==> Settings"
-# Security settings for the admin dashboard session are enforced; others are only added if missing.
-ENVF=$SRC/.env
-set_env() { if grep -q "^$1=" "$ENVF"; then sed -i "s#^$1=.*#$1=$2#" "$ENVF"; else echo "$1=$2" >> "$ENVF"; fi; }
-add_env() { grep -q "^$1=" "$ENVF" || echo "$1=$2" >> "$ENVF"; }
-set_env SESSION_COOKIE ashlab_session
-set_env SESSION_SECURE_COOKIE true
-set_env SESSION_SAME_SITE strict
-set_env SESSION_ENCRYPT true
-add_env ASHLAB_PROVISIONER manual
+# Build and release as the web user (the same script the Hestia Sites panel runs).
+in_dir "$APP" "bash deploy/hestia/site-deploy.sh"
 
-echo "==> Database and caches"
-in_dir "$SRC" "php artisan down --retry=15 >/dev/null 2>&1 || true"
-in_dir "$SRC" "php artisan migrate --force"
-in_dir "$SRC" "php artisan db:seed --class=Database\\\\Seeders\\\\RolesSeeder --force"
 # First admin: run as  ASHLAB_ADMIN_EMAIL=you@example.com deploy/hestia/deploy.sh  (no-op once it exists)
 if [[ -n ${ASHLAB_ADMIN_EMAIL:-} ]]; then
   runuser -u "$USER_NAME" -- env ASHLAB_ADMIN_EMAIL="$ASHLAB_ADMIN_EMAIL" ASHLAB_ADMIN_NAME="${ASHLAB_ADMIN_NAME:-Administrator}" \
     bash -c "cd '$SRC' && php artisan db:seed --class='Database\\Seeders\\AdminUserSeeder' --force"
 fi
-in_dir "$SRC" "php artisan optimize"
-in_dir "$SRC" "php artisan up"
-# Threat Protection lists: download and compile (site is already back up); the daily schedule keeps them fresh.
-in_dir "$SRC" "php artisan ashlab:blocklists" || echo "    (blocklist download failed; the 03:30 schedule will retry)"
-
-# Reminders for optional features that need settings in .env (values are never printed).
-grep -q '^PAYSTACK_SECRET_KEY=.\+' "$ENVF" || echo "note: PAYSTACK_SECRET_KEY is not set: billing stays off until you add it"
-grep -qE '^MAIL_MAILER=(smtp|sendmail|ses|postmark|resend|mailgun)' "$ENVF" || echo "note: MAIL_MAILER is not a real mailer: billing, trial and recovery emails will not be delivered"
 echo "==> Deployed $COMMIT to https://$DOMAIN"

@@ -23,13 +23,15 @@ fi
 if [[ ! -f $CONF/ssl/$DOMAIN.pem ]]; then
   $H/v-add-letsencrypt-domain "$USER_NAME" "$DOMAIN" || echo "WARN: Let's Encrypt failed; check DNS for $DOMAIN"
 fi
-$H/v-change-web-domain-docroot "$USER_NAME" "$DOMAIN" "$DOMAIN" public
 
 echo "==> Code"
 mkdir -p "$DEST"
 rm -f "$DEST/index.html" "$DEST/robots.txt"   # Hestia placeholder files
-rsync -a --exclude '.env' --exclude '.env.*' --exclude 'vendor/' --exclude 'tests/' "$ROOT/backend/" "$DEST/"
+rsync -a --exclude '.env' --exclude '.env.*' --exclude 'vendor/' --exclude 'tests/' --exclude 'storage/logs/*.log' --exclude 'storage/app/private/*' --exclude 'storage/framework/*/*' "$ROOT/backend/" "$DEST/"
 chown -R "$USER_NAME:$USER_NAME" "$DEST"
+# Serve public/, but let PHP read all of public_html (Laravel lives above public/) — the "yes" argument.
+grep -q "CUSTOM_PHPROOT='/home/$USER_NAME/web/$DOMAIN/public_html/'" /usr/local/hestia/data/users/$USER_NAME/web.conf \
+  || $H/v-change-web-domain-docroot "$USER_NAME" "$DOMAIN" "$DOMAIN" public yes
 
 echo "==> Environment"
 if [[ ! -f $DEST/.env ]]; then

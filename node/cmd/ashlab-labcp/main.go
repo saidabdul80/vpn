@@ -9,6 +9,7 @@
 //	ashlab-labcp genkey                         (prints "private public")
 //	ashlab-labcp client-up  --iface wgc --private K --address 10.8.0.2/32 --peer PUB --endpoint 192.0.2.1:51820 --route 198.51.100.0/24
 //	ashlab-labcp echo       --listen 198.51.100.2:8080   (replies with the caller's IP)
+//	ashlab-labcp verify     --pub HEX --aud gb-lon-01 TOKEN  (prints claims as JSON; exit 1 if invalid)
 package main
 
 import (
@@ -69,6 +70,8 @@ func main() {
 		err = clientUp(args)
 	case "echo":
 		err = echo(args)
+	case "verify":
+		err = verifyCmd(args)
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}
@@ -424,4 +427,21 @@ func echo(args []string) error {
 		fmt.Fprintln(w, h)
 	})}
 	return srv.ListenAndServe()
+}
+
+func verifyCmd(args []string) error {
+	fs := flag.NewFlagSet("verify", flag.ExitOnError)
+	pub := fs.String("pub", "", "hex public key")
+	aud := fs.String("aud", "", "expected audience (server id)")
+	_ = fs.Parse(args)
+	v, err := token.NewVerifier(*aud, []string{*pub})
+	if err != nil {
+		return err
+	}
+	c, err := v.Verify(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(map[string]any{"jti": c.JTI, "sub": c.Subject, "aud": c.Audience,
+		"iat": c.IssuedAt.Unix(), "exp": c.ExpiresAt.Unix()})
 }

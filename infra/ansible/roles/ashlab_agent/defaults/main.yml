@@ -1,5 +1,5 @@
 ---
-ashlab_control_plane_url: "https://agent.{{ ashlab_domain }}/agent/v1"
+ashlab_control_plane_url: "https://{{ ashlab_domain }}/api/agent/v1"
 ashlab_server_ca_file: ""
 ashlab_wg_interface: wg0
 ashlab_proxy_state_dir: /var/lib/ashlab-proxy

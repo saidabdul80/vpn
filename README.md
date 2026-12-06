@@ -15,7 +15,7 @@ with native apps and a Chrome extension. Architecture and decisions: [docs/archi
 
 ```
 node/                 Go: ashlab-agent (node agent), ashlab-proxy (browser proxy gateway), ashlab-labcp (test control plane)
-infra/terraform/      Lightsail node module + per-node root module (S3 state, Route 53 record)
+infra/terraform/      Lightsail node module + per-node root module (local state on this server, Route 53 record)
 infra/ansible/        Node configuration: base hardening, nftables firewall, unbound DNS, TLS, proxy, agent
 infra/scripts/        provision-node.sh / decommission-node.sh
 tests/e2e/            netns-lab.sh — end-to-end test with real kernel WireGuard in network namespaces
@@ -35,7 +35,7 @@ The lab creates only network namespaces (`ashlab-e2e-*`) and removes them on exi
 ## Provision a node (needs AWS access)
 
 ```sh
-export ASHLAB_TF_STATE_BUCKET=... ASHLAB_TF_LOCK_TABLE=... ASHLAB_KEY_PAIR=... ASHLAB_SSH_KEY=~/.ssh/ashlab-ops.pem
+export ASHLAB_KEY_PAIR=... ASHLAB_SSH_KEY=~/.ssh/ashlab-ops.pem
 export ASHLAB_SSH_ALLOWED=203.0.113.10/32 ASHLAB_ACME_EMAIL=ops@ashlabtech.ng ASHLAB_ENROLL_TOKEN=...
 infra/scripts/provision-node.sh gb-lon-01 eu-west-2 eu-west-2a
 ```

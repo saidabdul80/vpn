@@ -66,7 +66,7 @@ feature is offered, the keypair is generated in the browser (WebCrypto X25519) a
 ```
 countries          code (pk), name, flag
 cities             id, country_code, name, lat, lng
-servers            id, hostname, city_id, provider(lightsail|ec2|…), provider_region, provider_ref,
+servers            id, hostname, city_id, provider(lightsail|…), provider_region, provider_ref,
                    ipv4 (inet), ipv6, status(provisioning|verifying|active|degraded|maintenance|disabled|decommissioned),
                    wg_public_key, wg_port, wg_subnet (cidr), openvpn_enabled, proxy_enabled,
                    capacity_peers, features jsonb (streaming, double_vpn, dedicated), desired_state_revision,

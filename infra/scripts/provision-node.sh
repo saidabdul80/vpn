@@ -5,8 +5,7 @@
 #
 # Required environment:
 #   AWS credentials (env vars, profile or SSO)  - never put them in this repo
-#   ASHLAB_TF_STATE_BUCKET   S3 bucket for Terraform state
-#   ASHLAB_TF_LOCK_TABLE     DynamoDB table for state locking
+# Optional: ASHLAB_TF_STATE_DIR (default /root/.ashlab/terraform-state) - kept on this server, back it up.
 #   ASHLAB_KEY_PAIR          Lightsail key pair name
 #   ASHLAB_SSH_KEY           path to that key pair's private key
 #   ASHLAB_SSH_ALLOWED       comma-separated admin CIDRs, e.g. 203.0.113.10/32
@@ -20,7 +19,7 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 TOOLS=$ROOT/.tools
 TF=${TERRAFORM:-$(command -v terraform || echo "$TOOLS/terraform")}
 AP=${ANSIBLE_PLAYBOOK:-$(command -v ansible-playbook || echo "$TOOLS/venv/bin/ansible-playbook")}
-for v in ASHLAB_TF_STATE_BUCKET ASHLAB_TF_LOCK_TABLE ASHLAB_KEY_PAIR ASHLAB_SSH_KEY ASHLAB_SSH_ALLOWED ASHLAB_ACME_EMAIL ASHLAB_ENROLL_TOKEN; do
+for v in ASHLAB_KEY_PAIR ASHLAB_SSH_KEY ASHLAB_SSH_ALLOWED ASHLAB_ACME_EMAIL ASHLAB_ENROLL_TOKEN; do
   [[ -n ${!v:-} ]] || { echo "missing env $v" >&2; exit 1; }
 done
 for b in ashlab-agent ashlab-proxy; do
@@ -32,12 +31,8 @@ CIDRS_JSON=$(python3 -c 'import json,os;print(json.dumps([c.strip() for c in os.
 
 echo "==> Terraform: $NAME in $AZ"
 cd "$ROOT/infra/terraform/node"
-"$TF" init -input=false -reconfigure \
-  -backend-config="bucket=$ASHLAB_TF_STATE_BUCKET" \
-  -backend-config="key=nodes/$NAME.tfstate" \
-  -backend-config="region=$REGION" \
-  -backend-config="dynamodb_table=$ASHLAB_TF_LOCK_TABLE" \
-  -backend-config="encrypt=true" >/dev/null
+STATE_DIR=${ASHLAB_TF_STATE_DIR:-/root/.ashlab/terraform-state}; mkdir -p "$STATE_DIR"; chmod 700 "$STATE_DIR"
+"$TF" init -input=false -reconfigure -backend-config="path=$STATE_DIR/$NAME.tfstate" >/dev/null
 cat > "$WORK/node.tfvars.json" <<JSON
 {"name":"$NAME","region":"$REGION","availability_zone":"$AZ","bundle_id":"${ASHLAB_BUNDLE:-small_3_0}",
  "key_pair_name":"$ASHLAB_KEY_PAIR","ssh_allowed_cidrs":$CIDRS_JSON}

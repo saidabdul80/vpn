@@ -5,7 +5,7 @@
 ashlab-vpn/
   backend/            Laravel API + admin dashboard
   node/               Go module: cmd/ashlab-agent, cmd/ashlab-proxy, cmd/ashlab-labcp (test control plane)
-  infra/terraform/    modules/lightsail-node (ec2-node later), node/ (root module, one S3 state per node)
+  infra/terraform/    modules/lightsail-node, node/ (root module, one local state file per node)
   infra/scripts/      provision-node.sh, decommission-node.sh
   infra/ansible/      roles/, playbooks/node.yml, control-plane.yml
   apps/mobile/        Flutter app + android/ (Kotlin VpnService) + ios/ (Swift NetworkExtension)

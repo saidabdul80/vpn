@@ -10,8 +10,9 @@
 ## Control plane (production)
 - Phase 1–8: one Lightsail instance (4 GB) running nginx, PHP-FPM, Horizon, Redis; **Lightsail managed
   PostgreSQL** for automatic backups and point-in-time restore.
-- Scale-out path: move to EC2 behind an Application Load Balancer + RDS PostgreSQL (Multi-AZ) +
-  ElastiCache Redis. The app is stateless (sessions/cache in Redis, files in S3), so this is a deploy change only.
+- **Decided 2026-12-06:** the control plane runs on the existing Lightsail server (HestiaCP, domain `vpn.ashlabtech.ng`) with
+  MariaDB and Redis on localhost. No EC2, RDS, ElastiCache or DynamoDB. Scale-out path if ever needed: a larger Lightsail
+  bundle, then a separate Lightsail instance for the control plane.
 - Fronted by Cloudflare (or AWS CloudFront + WAF) for DDoS absorption and rate limiting on the API/dashboard.
   VPN node traffic is **not** proxied through a CDN.
 
@@ -50,10 +51,10 @@ interface CloudProvider {
   listRegions(): Region[]
 }
 ```
-- Implementations: `LightsailProvider` (v1), `Ec2Provider`, `HetznerProvider`/others later.
+- Implementations: `LightsailProvider` (v1); other providers only if needed later.
 - Implemented in two layers: a Terraform module per provider (`infra/terraform/modules/<provider>-node`)
   for creation/destruction, and a thin PHP adapter that runs Terraform in an isolated worker and records state.
-- Terraform state: S3 backend with DynamoDB locking, one state file per node.
+- Terraform state: local backend on the control-plane server (`/root/.ashlab/terraform-state/<node>.tfstate`), backed up with the server.
 
 ## Observability
 - Node agent heartbeats → control plane (customer-facing status, auto-selection).

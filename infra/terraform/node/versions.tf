@@ -6,9 +6,9 @@ terraform {
       version = ">= 5.0"
     }
   }
-  # Partial config: bucket/key/region/dynamodb_table are passed with -backend-config
-  # (see infra/scripts/provision-node.sh). One state file per node.
-  backend "s3" {}
+  # State is kept on the control-plane server (no S3/DynamoDB). The path is passed with
+  # -backend-config=path=... (see infra/scripts/provision-node.sh). One state file per node.
+  backend "local" {}
 }
 
 provider "aws" {

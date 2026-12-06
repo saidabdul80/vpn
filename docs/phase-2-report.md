@@ -12,7 +12,7 @@ Date: 2026-12-06. Status: **built and tested in a local lab; not yet deployed to
 | Agent protocol | `docs/agent-protocol.md` | Contract the Laravel backend implements in Phase 3. |
 | Firewall | `infra/ansible/roles/firewall` | Default-deny nftables: SSH only from admin CIDRs, WireGuard (+UDP 443 alternative), proxy port, NAT, forced DNS to node resolver, no client-to-client, no IPv6 through tunnel, internal/metadata/SMTP blocked, MSS clamping, nothing logged. |
 | Node configuration | `infra/ansible` | Roles: base (hardening, sysctl/BBR, volatile journald, auto security updates), firewall, unbound (no query logging), TLS (Let's Encrypt or self-signed), proxy, agent; sandboxed systemd units. |
-| Provisioning | `infra/terraform`, `infra/scripts` | Lightsail instance + static IP + Lightsail firewall + Route 53 record (`<node>.vpn.ashlabtech.ng`), one S3 state per node; `provision-node.sh` runs Terraform → waits for SSH/DNS → Ansible → enrollment. `decommission-node.sh` destroys with confirmation. |
+| Provisioning | `infra/terraform`, `infra/scripts` | Lightsail instance + static IP + Lightsail firewall + Route 53 record (`<node>.vpn.ashlabtech.ng`), one local state file per node; `provision-node.sh` runs Terraform → waits for SSH/DNS → Ansible → enrollment. `decommission-node.sh` destroys with confirmation. |
 
 ## Tested
 
@@ -33,16 +33,15 @@ Date: 2026-12-06. Status: **built and tested in a local lab; not yet deployed to
 | Prometheus/node_exporter over a management network, alerting | 4 / 10 |
 | Signed agent self-update with staged rollout | 9 |
 | OpenVPN + obfuscation, Threat Protection blocklists, Double VPN, Dedicated IP | 7 |
-| EC2 / other-provider modules | when needed (abstraction is in place) |
 
 ## Needs from you before the first real node
 
-1. **AWS access for Terraform**: an IAM user or role limited to Lightsail, Route 53 (zone `ashlabtech.ng`) and the state bucket. Give it to the shell as environment variables or an AWS profile — not in chat or the repo.
-2. **State storage**: an S3 bucket + DynamoDB table name (I can create these with Terraform once access exists).
+1. **AWS access for Terraform**: an IAM user or role limited to Lightsail, Route 53 (zone `ashlabtech.ng`). Give it to the shell as environment variables or an AWS profile — not in chat or the repo.
+2. ~~State storage~~ — Terraform state is kept on this server in `/root/.ashlab/terraform-state` (decided 2026-12-06: no S3/DynamoDB). Include it in server backups.
 3. **Lightsail key pair** for the ops SSH key, and **your admin IP(s)** for the SSH allow-list.
 4. **ACME email** for Let's Encrypt (e.g. ops@ashlabtech.ng).
 5. **First region**: recommended London (`eu-west-2`, node `gb-lon-01`).
 
-Note: `vpn.ashlabtech.ng` currently resolves to the Hestia server (46.137.148.69). That is fine for now; the
-control plane will live under `api.`/`admin.`/`agent.vpn.ashlabtech.ng` on its own instance, and nodes under
-`<node>.vpn.ashlabtech.ng`.
+Note (updated in Phase 3): the control plane runs on the HestiaCP server at `https://vpn.ashlabtech.ng`
+(user API `/api/v1`, agent API `/api/agent/v1` with mTLS, admin API `/api/admin/v1`). VPN nodes are separate
+Lightsail instances named `<node>.vpn.ashlabtech.ng`; the Hestia host never carries VPN traffic.

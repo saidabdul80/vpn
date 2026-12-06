@@ -1,0 +1,5 @@
+---
+# letsencrypt (production; needs DNS for ashlab_fqdn pointing at the node) or selfsigned (lab/staging only)
+ashlab_tls_mode: letsencrypt
+ashlab_acme_email: ""
+ashlab_tls_dir: /etc/ashlab/tls

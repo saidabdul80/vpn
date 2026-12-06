@@ -1,0 +1,6 @@
+---
+- name: Restart ashlab-proxy
+  ansible.builtin.systemd:
+    name: ashlab-proxy
+    state: restarted
+    daemon_reload: true

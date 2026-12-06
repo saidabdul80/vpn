@@ -1,0 +1,3 @@
+---
+ashlab_journald_max_use: 64M
+ashlab_proxy_user: ashlab-proxy

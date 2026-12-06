@@ -1,0 +1,7 @@
+.tools/
+*.tfstate*
+.terraform/
+*.tfvars
+!*.tfvars.example
+/node/bin/
+.env

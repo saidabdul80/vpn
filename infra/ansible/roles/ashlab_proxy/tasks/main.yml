@@ -1,0 +1,44 @@
+---
+- name: Proxy state directory (written by the agent, read by the proxy)
+  ansible.builtin.file:
+    path: "{{ ashlab_proxy_state_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install ashlab-proxy binary
+  ansible.builtin.copy:
+    src: "{{ ashlab_artifacts_dir }}/ashlab-proxy"
+    dest: /usr/local/bin/ashlab-proxy
+    mode: "0755"
+  notify: Restart ashlab-proxy
+
+- name: Proxy config
+  ansible.builtin.copy:
+    dest: /etc/ashlab/proxy.json
+    mode: "0644"
+    content: "{{ cfg | to_nice_json }}\n"
+  vars:
+    cfg:
+      listen: ":{{ ashlab_proxy_port }}"
+      cert_file: "{{ ashlab_tls_dir }}/fullchain.pem"
+      key_file: "{{ ashlab_tls_dir }}/privkey.pem"
+      state_file: "{{ ashlab_proxy_state_dir }}/state.json"
+      admin_listen: "{{ ashlab_proxy_admin_listen }}"
+      block_cidrs: "{{ ([ashlab_public_ipv4 ~ '/32'] if ashlab_public_ipv4 | default('') | length > 0 else []) + ([ansible_default_ipv4.address ~ '/32'] if ansible_default_ipv4.address is defined else []) }}"
+  notify: Restart ashlab-proxy
+
+- name: Proxy systemd unit
+  ansible.builtin.template:
+    src: ashlab-proxy.service.j2
+    dest: /etc/systemd/system/ashlab-proxy.service
+    mode: "0644"
+  notify: Restart ashlab-proxy
+
+- name: Enable ashlab-proxy
+  ansible.builtin.systemd:
+    name: ashlab-proxy
+    enabled: true
+    state: started
+    daemon_reload: true

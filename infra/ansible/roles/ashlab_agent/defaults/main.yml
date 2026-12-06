@@ -1,0 +1,9 @@
+---
+ashlab_control_plane_url: "https://agent.{{ ashlab_domain }}/agent/v1"
+ashlab_server_ca_file: ""
+ashlab_wg_interface: wg0
+ashlab_proxy_state_dir: /var/lib/ashlab-proxy
+ashlab_proxy_admin_listen: 127.0.0.1:9101
+ashlab_artifacts_dir: "{{ playbook_dir }}/../../../node/bin"
+# One-time enrollment token, read from the ASHLAB_ENROLL_TOKEN environment variable (never commit it).
+ashlab_enroll_token: "{{ lookup('ansible.builtin.env', 'ASHLAB_ENROLL_TOKEN') }}"

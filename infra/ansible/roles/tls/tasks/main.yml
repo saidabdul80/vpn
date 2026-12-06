@@ -1,0 +1,63 @@
+---
+- name: TLS directory
+  ansible.builtin.file:
+    path: "{{ ashlab_tls_dir }}"
+    state: directory
+    owner: root
+    group: "{{ ashlab_proxy_user }}"
+    mode: "0750"
+
+- name: Let's Encrypt certificate
+  when: ashlab_tls_mode == 'letsencrypt'
+  block:
+    - name: Require ACME contact email
+      ansible.builtin.assert:
+        that: ashlab_acme_email | length > 0
+        fail_msg: Set ashlab_acme_email for Let's Encrypt.
+
+    - name: Install certbot
+      ansible.builtin.apt:
+        name: certbot
+        state: present
+
+    - name: Install deploy hook (copies certs readable by the proxy user)
+      ansible.builtin.copy:
+        dest: /etc/letsencrypt/renewal-hooks/deploy/ashlab.sh
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          set -e
+          install -m 0644 -o root -g {{ ashlab_proxy_user }} "$RENEWED_LINEAGE/fullchain.pem" {{ ashlab_tls_dir }}/fullchain.pem.new
+          install -m 0640 -o root -g {{ ashlab_proxy_user }} "$RENEWED_LINEAGE/privkey.pem" {{ ashlab_tls_dir }}/privkey.pem
+          mv {{ ashlab_tls_dir }}/fullchain.pem.new {{ ashlab_tls_dir }}/fullchain.pem
+
+    - name: Obtain certificate (standalone HTTP-01 on port 80)
+      ansible.builtin.command: >
+        certbot certonly --standalone --non-interactive --agree-tos
+        -m {{ ashlab_acme_email }} -d {{ ashlab_fqdn }} --key-type ecdsa
+      args:
+        creates: "/etc/letsencrypt/live/{{ ashlab_fqdn }}/fullchain.pem"
+      register: certbot
+
+    - name: Run deploy hook for the first certificate
+      ansible.builtin.command: /etc/letsencrypt/renewal-hooks/deploy/ashlab.sh
+      environment:
+        RENEWED_LINEAGE: "/etc/letsencrypt/live/{{ ashlab_fqdn }}"
+      args:
+        creates: "{{ ashlab_tls_dir }}/fullchain.pem"
+
+- name: Self-signed certificate (lab/staging only)
+  when: ashlab_tls_mode == 'selfsigned'
+  ansible.builtin.command: >
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30
+    -subj "/CN={{ ashlab_fqdn }}" -addext "subjectAltName=DNS:{{ ashlab_fqdn }}"
+    -keyout {{ ashlab_tls_dir }}/privkey.pem -out {{ ashlab_tls_dir }}/fullchain.pem
+  args:
+    creates: "{{ ashlab_tls_dir }}/fullchain.pem"
+
+- name: Key permissions
+  ansible.builtin.file:
+    path: "{{ ashlab_tls_dir }}/privkey.pem"
+    owner: root
+    group: "{{ ashlab_proxy_user }}"
+    mode: "0640"

@@ -1,0 +1,6 @@
+name              = "gb-lon-01"
+region            = "eu-west-2"
+availability_zone = "eu-west-2a"
+bundle_id         = "small_3_0"
+key_pair_name     = "ashlab-ops"
+ssh_allowed_cidrs = ["203.0.113.10/32"]

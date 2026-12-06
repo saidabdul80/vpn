@@ -1,0 +1,14 @@
+---
+ashlab_wan_interface: "{{ ansible_default_ipv4.interface }}"
+ashlab_wg_interface: wg0
+ashlab_wg_subnet: 10.8.0.0/16
+ashlab_wg_gateway: 10.8.0.1
+ashlab_wg_port: 51820
+ashlab_wg_alt_ports: [443]
+ashlab_proxy_port: 8443
+ashlab_proxy_user: ashlab-proxy
+ashlab_acme_http_port_open: true
+# Required: CIDRs allowed to SSH (your bastion / office IPs). No default on purpose.
+ashlab_ssh_allowed_cidrs: []
+# The node's public (static) IPv4. On Lightsail it is not on any interface, so it must be passed in.
+ashlab_public_ipv4: ""

@@ -1,0 +1,79 @@
+---
+- name: Agent directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /etc/ashlab, mode: "0755" }
+    - { path: /var/lib/ashlab, mode: "0700" }
+
+- name: Install ashlab-agent binary
+  ansible.builtin.copy:
+    src: "{{ ashlab_artifacts_dir }}/ashlab-agent"
+    dest: /usr/local/bin/ashlab-agent
+    mode: "0755"
+  notify: Restart ashlab-agent
+
+- name: Agent config
+  ansible.builtin.copy:
+    dest: /etc/ashlab/agent.json
+    mode: "0644"
+    content: "{{ cfg | to_nice_json }}\n"
+  vars:
+    cfg:
+      control_plane_url: "{{ ashlab_control_plane_url }}"
+      server_ca_file: "{{ ashlab_server_ca_file }}"
+      data_dir: /var/lib/ashlab
+      interface: "{{ ashlab_wg_interface }}"
+      proxy_state_file: "{{ ashlab_proxy_state_dir }}/state.json"
+      proxy_usage_url: "http://{{ ashlab_proxy_admin_listen }}/usage"
+      services: [ashlab-proxy, unbound, nftables]
+      heartbeat_seconds: 30
+      poll_wait_seconds: 25
+  notify: Restart ashlab-agent
+
+- name: Check enrollment
+  ansible.builtin.stat:
+    path: /var/lib/ashlab/enrollment.json
+  register: enrollment
+
+- name: Enroll node with the control plane
+  when: not enrollment.stat.exists
+  block:
+    - name: Require enrollment token
+      ansible.builtin.assert:
+        that: ashlab_enroll_token | length > 0
+        fail_msg: Pass -e ashlab_enroll_token=... (one-time token from the control plane).
+
+    - name: Write one-time token
+      ansible.builtin.copy:
+        dest: /var/lib/ashlab/enroll-token
+        content: "{{ ashlab_enroll_token }}"
+        mode: "0600"
+      no_log: true
+
+    - name: Enroll
+      ansible.builtin.command: /usr/local/bin/ashlab-agent enroll --config /etc/ashlab/agent.json --token-file /var/lib/ashlab/enroll-token
+      changed_when: true
+  always:
+    - name: Remove token file
+      ansible.builtin.file:
+        path: /var/lib/ashlab/enroll-token
+        state: absent
+
+- name: Agent systemd unit
+  ansible.builtin.copy:
+    src: ashlab-agent.service
+    dest: /etc/systemd/system/ashlab-agent.service
+    mode: "0644"
+  notify: Restart ashlab-agent
+
+- name: Enable ashlab-agent
+  ansible.builtin.systemd:
+    name: ashlab-agent
+    enabled: true
+    state: started
+    daemon_reload: true

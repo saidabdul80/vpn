@@ -1,0 +1,8 @@
+---
+ashlab_proxy_user: ashlab-proxy
+ashlab_proxy_port: 8443
+ashlab_proxy_admin_listen: 127.0.0.1:9101
+ashlab_proxy_state_dir: /var/lib/ashlab-proxy
+ashlab_tls_dir: /etc/ashlab/tls
+# Local directory (on the Ansible controller) holding built binaries.
+ashlab_artifacts_dir: "{{ playbook_dir }}/../../../node/bin"

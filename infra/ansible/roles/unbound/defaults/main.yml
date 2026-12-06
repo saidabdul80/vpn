@@ -1,0 +1,3 @@
+---
+ashlab_wg_subnet: 10.8.0.0/16
+ashlab_wg_gateway: 10.8.0.1

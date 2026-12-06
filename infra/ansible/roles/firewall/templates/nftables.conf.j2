@@ -1,0 +1,94 @@
+#!/usr/sbin/nft -f
+# {{ ansible_managed | default('Managed by Ansible (ashlab firewall role)') }}
+# Ashlab VPN node firewall. Default-deny inbound and forwarding.
+# No rule in this file logs packets (no-logs policy).
+
+flush ruleset
+
+define WAN_IF   = "{{ ashlab_wan_interface }}"
+define WG_IF    = "{{ ashlab_wg_interface }}"
+define WG_NET4  = {{ ashlab_wg_subnet }}
+define WG_GW4   = {{ ashlab_wg_gateway }}
+define WG_PORT  = {{ ashlab_wg_port }}
+define PROXY_PORT = {{ ashlab_proxy_port }}
+
+table inet ashlab {
+	# Destinations VPN clients and the proxy gateway may never reach.
+	set blocked_dst4 {
+		type ipv4_addr
+		flags interval
+		elements = {
+			0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16,
+			172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15,
+			224.0.0.0/4, 240.0.0.0/4
+		}
+	}
+
+	set ssh_allowed4 {
+		type ipv4_addr
+		flags interval
+		elements = { {{ ashlab_ssh_allowed_cidrs | join(', ') }} }
+	}
+
+	chain prerouting_nat {
+		type nat hook prerouting priority dstnat; policy accept;
+		# Alternative WireGuard port for networks that block 51820.
+{% if ashlab_wg_alt_ports | length > 0 %}
+		iifname $WAN_IF udp dport { {{ ashlab_wg_alt_ports | join(', ') }} } redirect to :$WG_PORT
+{% endif %}
+		# DNS leak protection: any plain DNS from tunnel clients goes to the node resolver.
+		iifname $WG_IF meta l4proto { udp, tcp } th dport 53 dnat ip to $WG_GW4
+	}
+
+	chain input {
+		type filter hook input priority filter; policy drop;
+		ct state established,related accept
+		ct state invalid drop
+		iif lo accept
+		ip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded } limit rate 20/second accept
+		ip6 nexthdr ipv6-icmp icmpv6 type { echo-request, destination-unreachable, packet-too-big, time-exceeded, nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert } accept
+		tcp dport 22 ip saddr @ssh_allowed4 accept
+		udp dport $WG_PORT accept
+		tcp dport $PROXY_PORT accept
+{% if ashlab_acme_http_port_open %}
+		tcp dport 80 accept
+{% endif %}
+		iifname $WG_IF ip daddr $WG_GW4 meta l4proto { udp, tcp } th dport 53 accept
+	}
+
+	chain forward {
+		type filter hook forward priority filter; policy drop;
+		# Clamp MSS to path MTU for tunnelled TCP.
+		oifname $WG_IF tcp flags syn tcp option maxseg size set rt mtu
+		iifname $WG_IF tcp flags syn tcp option maxseg size set rt mtu
+		ct state established,related accept
+		ct state invalid drop
+		# No client-to-client traffic, no IPv6 through the tunnel (v1 is IPv4-only; clients blackhole ::/0).
+		iifname $WG_IF oifname $WG_IF drop
+		iifname $WG_IF meta nfproto ipv6 drop
+		iifname $WG_IF ip daddr @blocked_dst4 drop
+{% if ashlab_public_ipv4 | default('') | length > 0 %}
+		iifname $WG_IF ip daddr {{ ashlab_public_ipv4 }} drop
+{% endif %}
+		iifname $WG_IF tcp dport 25 drop
+		iifname $WG_IF oifname $WAN_IF ip saddr $WG_NET4 accept
+	}
+
+	chain output {
+		type filter hook output priority filter; policy accept;
+{% if ashlab_proxy_user %}
+		# Defence in depth for the proxy gateway (it also enforces this itself).
+		meta skuid "{{ ashlab_proxy_user }}" ip daddr { 127.0.0.1, 127.0.0.53 } meta l4proto { udp, tcp } th dport 53 accept
+		meta skuid "{{ ashlab_proxy_user }}" ip daddr @blocked_dst4 drop
+{% if ashlab_public_ipv4 | default('') | length > 0 %}
+		meta skuid "{{ ashlab_proxy_user }}" ip daddr {{ ashlab_public_ipv4 }} drop
+{% endif %}
+		meta skuid "{{ ashlab_proxy_user }}" tcp dport 25 drop
+{% endif %}
+	}
+
+	chain postrouting_nat {
+		type nat hook postrouting priority srcnat; policy accept;
+		ip saddr $WG_NET4 oifname $WAN_IF masquerade
+	}
+}

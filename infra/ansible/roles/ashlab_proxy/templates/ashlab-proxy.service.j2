@@ -1,0 +1,32 @@
+[Unit]
+Description=Ashlab VPN browser proxy gateway
+After=network-online.target unbound.service
+Wants=network-online.target
+
+[Service]
+User={{ ashlab_proxy_user }}
+Group={{ ashlab_proxy_user }}
+ExecStart=/usr/local/bin/ashlab-proxy --config /etc/ashlab/proxy.json
+Restart=always
+RestartSec=2
+LimitNOFILE=1048576
+# Sandboxing
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

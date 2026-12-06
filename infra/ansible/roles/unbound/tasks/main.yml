@@ -1,0 +1,41 @@
+---
+- name: Install unbound
+  ansible.builtin.apt:
+    name: unbound
+    state: present
+
+- name: Configure unbound (no query logging)
+  ansible.builtin.template:
+    src: ashlab.conf.j2
+    dest: /etc/unbound/unbound.conf.d/ashlab.conf
+    mode: "0644"
+    validate: unbound-checkconf %s
+  notify: Restart unbound
+
+- name: Enable unbound
+  ansible.builtin.systemd:
+    name: unbound
+    enabled: true
+    state: started
+
+- name: Flush handlers so unbound is running before the node depends on it
+  ansible.builtin.meta: flush_handlers
+
+- name: Resolved config directory
+  ansible.builtin.file:
+    path: /etc/systemd/resolved.conf.d
+    state: directory
+    mode: "0755"
+
+- name: Make the node's own lookups use the local resolver (only after unbound is up)
+  ansible.builtin.copy:
+    dest: /etc/systemd/resolved.conf.d/ashlab.conf
+    mode: "0644"
+    content: |
+      [Resolve]
+      DNS=127.0.0.1
+      Domains=~.
+      DNSSEC=no
+      LLMNR=no
+      MulticastDNS=no
+  notify: Restart resolved

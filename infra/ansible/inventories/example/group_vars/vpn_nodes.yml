@@ -1,0 +1,9 @@
+---
+ashlab_domain: vpn.ashlabtech.ng
+ashlab_fqdn: "{{ inventory_hostname }}.{{ ashlab_domain }}"
+ashlab_tls_mode: letsencrypt
+ashlab_acme_email: ""            # set: contact address for Let's Encrypt expiry notices
+ashlab_ssh_allowed_cidrs: []      # set: your admin/bastion IPs, e.g. ["203.0.113.10/32"]
+ashlab_wg_subnet: 10.8.0.0/16
+ashlab_wg_gateway: 10.8.0.1
+ashlab_wg_port: 51820

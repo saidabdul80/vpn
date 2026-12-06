@@ -1,0 +1,13 @@
+---
+# Configure an Ashlab VPN node. Usage:
+#   ansible-playbook playbooks/node.yml -l gb-lon-01 -e ashlab_enroll_token=...
+- name: Ashlab VPN node
+  hosts: vpn_nodes
+  become: true
+  roles:
+    - base
+    - firewall
+    - unbound
+    - tls
+    - ashlab_proxy
+    - ashlab_agent

@@ -1,0 +1,44 @@
+# Managed by Ansible (ashlab unbound role)
+server:
+    interface: 127.0.0.1
+    interface: {{ ashlab_wg_gateway }}
+    # wg0 is created later by the agent; bind its address before it exists.
+    ip-freebind: yes
+    interface-automatic: no
+    port: 53
+    do-ip6: no
+    access-control: 0.0.0.0/0 refuse
+    access-control: 127.0.0.0/8 allow
+    access-control: {{ ashlab_wg_subnet }} allow
+
+    # Privacy: no query or reply logging, minimal verbosity.
+    verbosity: 0
+    log-queries: no
+    log-replies: no
+    log-tag-queryname: no
+    log-local-actions: no
+    log-servfail: no
+    use-syslog: no
+    logfile: ""
+
+    hide-identity: yes
+    hide-version: yes
+    qname-minimisation: yes
+    harden-glue: yes
+    harden-dnssec-stripped: yes
+    harden-referral-path: yes
+    use-caps-for-id: no
+    aggressive-nsec: yes
+    prefetch: yes
+    prefetch-key: yes
+    num-threads: 2
+    msg-cache-size: 64m
+    rrset-cache-size: 128m
+    # Never answer with private addresses for public names (DNS rebinding protection).
+    private-address: 10.0.0.0/8
+    private-address: 172.16.0.0/12
+    private-address: 192.168.0.0/16
+    private-address: 169.254.0.0/16
+    private-address: 100.64.0.0/10
+    private-address: fd00::/8
+    private-address: fe80::/10

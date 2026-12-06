@@ -13,10 +13,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sort"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
 
+	"github.com/ashlabtech/ashlab-vpn/node/internal/blocklist"
 	"github.com/ashlabtech/ashlab-vpn/node/internal/fsutil"
 	"github.com/ashlabtech/ashlab-vpn/node/internal/netpolicy"
 	"github.com/ashlabtech/ashlab-vpn/node/internal/protocol"
@@ -37,6 +40,7 @@ type config struct {
 type stateFile struct {
 	ServerID string `json:"server_id"`
 	protocol.ProxyState
+	BlocklistFiles map[string]string `json:"blocklist_files,omitempty"`
 }
 
 func main() {
@@ -114,6 +118,7 @@ func adminMux(srv *proxy.Server) http.Handler {
 // watchState reloads the agent-written state file whenever it changes.
 func watchState(ctx context.Context, path string, srv *proxy.Server, log *slog.Logger) {
 	var last time.Time
+	var lastLists string
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
 	for {
@@ -129,6 +134,15 @@ func watchState(ctx context.Context, path string, srv *proxy.Server, log *slog.L
 					log.Error("proxy state rejected", "err", err)
 				} else {
 					last = st.ModTime()
+					if key := listsKey(f.BlocklistFiles); key != lastLists {
+						if set, err := loadBlocklists(f.BlocklistFiles); err != nil {
+							log.Error("blocklists not loaded; keeping previous", "err", err)
+						} else {
+							srv.SetBlocklists(set)
+							lastLists = key
+							log.Info("blocklists loaded", "categories", set.Categories(), "domains", set.Len())
+						}
+					}
 					log.Info("proxy state loaded", "enabled", f.Enabled, "keys", len(f.VerifyKeys),
 						"revoked_jtis", len(f.RevokedJTIs), "revoked_subjects", len(f.RevokedSubjects))
 				}
@@ -168,4 +182,23 @@ func (c *certReloader) get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 	}
 	c.cur, c.mod = &kp, st.ModTime()
 	return c.cur, nil
+}
+
+func listsKey(files map[string]string) string {
+	parts := make([]string, 0, len(files))
+	for c, p := range files {
+		parts = append(parts, c+"="+p)
+	}
+	sort.Strings(parts)
+	return strings.Join(parts, ";")
+}
+
+func loadBlocklists(files map[string]string) (*blocklist.Set, error) {
+	b := blocklist.NewBuilder()
+	for cat, path := range files {
+		if err := b.AddFile(cat, path); err != nil {
+			return nil, err
+		}
+	}
+	return b.Build(), nil
 }

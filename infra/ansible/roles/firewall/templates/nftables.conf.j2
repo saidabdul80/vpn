@@ -36,6 +36,10 @@ table inet ashlab {
 {% if ashlab_wg_alt_ports | length > 0 %}
 		iifname $WAN_IF udp dport { {{ ashlab_wg_alt_ports | join(', ') }} } redirect to :$WG_PORT
 {% endif %}
+		# Browser proxy on tcp/443 (and any other alt ports) → the gateway's own port.
+{% if ashlab_proxy_alt_ports | default([]) | length > 0 %}
+		iifname $WAN_IF tcp dport { {{ ashlab_proxy_alt_ports | join(', ') }} } redirect to :$PROXY_PORT
+{% endif %}
 		# DNS leak protection: any plain DNS from tunnel clients goes to the node resolver.
 		iifname $WG_IF meta l4proto { udp, tcp } th dport 53 dnat ip to $WG_GW4
 	}

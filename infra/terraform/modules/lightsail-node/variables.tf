@@ -55,6 +55,12 @@ variable "proxy_port" {
   default     = 8443
 }
 
+variable "proxy_alt_ports" {
+  description = "Extra TCP ports redirected to the proxy gateway on the node (browsers use 443)."
+  type        = list(number)
+  default     = [443]
+}
+
 variable "acme_http_open" {
   description = "Open TCP 80 for Let's Encrypt HTTP-01 issuance and renewal."
   type        = bool

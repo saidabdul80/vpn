@@ -187,7 +187,7 @@ func (s *Server) UpdateState(st protocol.ProxyState) error {
 func (s *Server) Usage() protocol.ProxyUsage {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	u := protocol.ProxyUsage{BootID: s.bootID, Counters: []protocol.ProxySubjectUsage{}}
+	u := protocol.ProxyUsage{BootID: s.bootID, Counters: []protocol.ProxySubjectUsage{}, Blocked: s.blocked.Load()}
 	for sub, c := range s.usage {
 		u.Counters = append(u.Counters, protocol.ProxySubjectUsage{Subject: sub, RxBytes: c.rx.Load(), TxBytes: c.tx.Load()})
 	}

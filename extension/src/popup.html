@@ -44,12 +44,24 @@
     <h2>Location</h2>
     <input id="search" type="search" placeholder="Search countries or cities" aria-label="Search locations">
     <ul id="locations" class="locations" aria-live="polite"><li class="muted small pad">Loading locations…</li></ul>
+
+    <div id="dvpn" hidden>
+      <h2>Double VPN</h2>
+      <p class="muted small">Traffic passes through two servers. Websites see the second one. Slower than a single server.</p>
+      <ul id="routes" class="locations"></ul>
+    </div>
   </section>
 
   <!-- Settings -->
   <section id="view-settings" hidden>
     <button id="back" class="link">← Back</button>
     <h1>Settings</h1>
+    <fieldset id="tp" class="tp" hidden>
+      <legend><strong>Threat Protection</strong></legend>
+      <p class="muted small">Blocks known dangerous and unwanted sites while connected. Applies to all your devices.</p>
+      <div id="tp-options"></div>
+      <div id="tp-status" class="small muted" role="status"></div>
+    </fieldset>
     <form id="settings-form">
       <label class="switch-row">
         <span><strong>Block WebRTC leaks</strong><br><span class="muted small">Stops sites from discovering your real IP through WebRTC (video calls still work through the VPN).</span></span>

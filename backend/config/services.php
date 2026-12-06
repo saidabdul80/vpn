@@ -35,4 +35,12 @@ return [
         ],
     ],
 
+
+    // Phase 8 billing. Keys stay in .env; the dashboard only switches billing on/off.
+    'paystack' => [
+        'secret_key' => env('PAYSTACK_SECRET_KEY'),
+        'base_url' => env('PAYSTACK_BASE_URL', 'https://api.paystack.co'),
+        // Optional source-IP check for webhooks (Paystack publishes its addresses). Empty = signature check only.
+        'webhook_ips' => array_values(array_filter(array_map('trim', explode(',', (string) env('PAYSTACK_WEBHOOK_IPS', ''))))),
+    ],
 ];

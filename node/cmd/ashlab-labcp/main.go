@@ -443,5 +443,5 @@ func verifyCmd(args []string) error {
 		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(map[string]any{"jti": c.JTI, "sub": c.Subject, "aud": c.Audience,
-		"iat": c.IssuedAt.Unix(), "exp": c.ExpiresAt.Unix()})
+		"iat": c.IssuedAt.Unix(), "exp": c.ExpiresAt.Unix(), "tp": c.ThreatProtection, "nx": c.Next, "rl": c.Relay})
 }

@@ -3,7 +3,8 @@
 // with claims: jti, sub (device id), aud (server id), iat, nbf, exp, and the
 // optional Phase 7 claims:
 //
-//	tp  []string  Threat Protection categories to block for this token
+//	tp  string    Threat Protection categories to block, comma-separated ("malware,ads");
+//	              a string because the PHP issuer encodes every array as a JSON object
 //	nx  {h,p,t}   Double VPN: forward everything to proxy h:p with token t
 //	rl  bool      relay token: only valid from an entry node (see ProxyState.RelaySources)
 package token
@@ -12,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 
 	"aidanwoods.dev/go-paseto"
@@ -120,7 +122,14 @@ func claimsOf(t *paseto.Token) (Claims, error) {
 	}
 	// Optional claims: absent is fine, present-but-malformed rejects the token.
 	if _, ok := t.Claims()["tp"]; ok {
-		if err := t.Get("tp", &c.ThreatProtection); err != nil || len(c.ThreatProtection) > 16 {
+		raw, err := t.GetString("tp")
+		if err != nil {
+			return c, ErrInvalid
+		}
+		if raw != "" {
+			c.ThreatProtection = strings.Split(raw, ",")
+		}
+		if len(c.ThreatProtection) > 16 {
 			return c, ErrInvalid
 		}
 		for _, cat := range c.ThreatProtection {
@@ -174,9 +183,7 @@ func IssueWith(secretKeyHex, jti, subject, serverID string, issuedAt time.Time, 
 	t.SetNotBefore(issuedAt.Add(-30 * time.Second))
 	t.SetExpiration(issuedAt.Add(ttl))
 	if len(o.ThreatProtection) > 0 {
-		if err := t.Set("tp", o.ThreatProtection); err != nil {
-			return "", err
-		}
+		t.SetString("tp", strings.Join(o.ThreatProtection, ","))
 	}
 	if o.Next != nil {
 		if err := t.Set("nx", o.Next); err != nil {

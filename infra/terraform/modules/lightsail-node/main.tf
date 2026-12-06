@@ -57,6 +57,16 @@ resource "aws_lightsail_instance_public_ports" "node" {
   }
 
   dynamic "port_info" {
+    for_each = var.proxy_alt_ports
+    content {
+      protocol  = "tcp"
+      from_port = port_info.value
+      to_port   = port_info.value
+      cidrs     = ["0.0.0.0/0"]
+    }
+  }
+
+  dynamic "port_info" {
     for_each = var.acme_http_open ? [80] : []
     content {
       protocol  = "tcp"

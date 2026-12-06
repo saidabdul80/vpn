@@ -32,6 +32,31 @@ return [
         'max_conns_per_token' => 256,
     ],
 
+    // Phase 7 privacy features.
+    'features' => [
+        // Features a code gets when neither the code nor its plan says otherwise.
+        'default' => array_values(array_filter(array_map('trim', explode(',', (string) env('ASHLAB_DEFAULT_FEATURES', 'threat_protection,double_vpn'))))),
+    ],
+
+    'threat_protection' => [
+        // Categories switched on for a user who has not chosen yet.
+        'default_categories' => array_values(array_filter(array_map('trim', explode(',', (string) env('ASHLAB_TP_DEFAULT_CATEGORIES', 'malware'))))),
+        'storage_dir' => storage_path('app/private/blocklists'),
+        'max_download_bytes' => 40 * 1024 * 1024,
+    ],
+
+    'billing' => [
+        // Currencies Paystack can settle; prices may be set in any of them.
+        'currencies' => ['NGN', 'USD', 'GHS', 'ZAR', 'KES'],
+        'recovery_link_minutes' => 60,
+        'trial_link_hours' => 24,
+    ],
+
+    'dedicated_ip' => [
+        // After a dedicated server is released, wait this long before giving its IP to someone else.
+        'cooldown_hours' => (int) env('ASHLAB_DEDICATED_COOLDOWN_HOURS', 72),
+    ],
+
     'agent' => [
         'ca_cert' => env('ASHLAB_AGENT_CA_CERT', storage_path('app/private/agent-ca/ca.pem')),
         'ca_key' => env('ASHLAB_AGENT_CA_KEY', storage_path('app/private/agent-ca/ca.key')),

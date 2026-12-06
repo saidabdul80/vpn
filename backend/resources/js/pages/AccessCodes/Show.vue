@@ -8,7 +8,13 @@ import BarChart from '../../components/BarChart.vue';
 import { SERIES } from '../../lib/colors';
 import { ago, bytes, date, dateTime, platform } from '../../lib/format';
 
-const props = defineProps({ code: Object, devices: Array, usage: Array, history: Array });
+const props = defineProps({ code: Object, devices: Array, usage: Array, history: Array, features: Object, dedicated_servers: Array, billing: Object });
+
+// Billing (Phase 8)
+const planId = ref(c.value.plan_id ?? '');
+const changePlan = () => router.post(`/admin/codes/${c.value.id}/billing/plan`, { plan_id: planId.value || null }, { preserveScroll: true });
+const comping = ref(false);
+const comp = () => router.post(`/admin/codes/${c.value.id}/billing/comp`, {}, { preserveScroll: true, onFinish: () => (comping.value = false) });
 const c = computed(() => props.code);
 
 const edit = ref(false);
@@ -41,6 +47,12 @@ const removing = ref(null);
 const removeDevice = () => router.delete(`/admin/codes/${c.value.id}/devices/${removing.value.public_id}`, {
     preserveScroll: true, onFinish: () => (removing.value = null),
 });
+
+// Features: "default" follows the plan/defaults; "custom" stores an explicit list on the code.
+const editFeatures = ref(false);
+const featForm = useForm({ mode: props.features.custom ? 'custom' : 'default', list: [...props.features.effective] });
+const saveFeatures = () => featForm.transform((d) => ({ features: d.mode === 'default' ? null : d.list }))
+    .patch(`/admin/codes/${c.value.id}`, { preserveScroll: true, onSuccess: () => (editFeatures.value = false) });
 
 const usageRows = computed(() => props.usage.map((u) => ({
     label: new Date(u.date + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), rx: u.rx_bytes, tx: u.tx_bytes,
@@ -113,6 +125,59 @@ const activeDevices = computed(() => props.devices.filter((d) => d.status === 'a
             </section>
 
             <section class="card p-5">
+                <div class="mb-3 flex items-center justify-between">
+                    <h2 class="font-semibold">Features</h2>
+                    <button v-if="!editFeatures && c.status !== 'revoked'" class="text-sm text-brand-600 hover:underline" @click="editFeatures = true">Edit</button>
+                </div>
+                <template v-if="!editFeatures">
+                    <ul class="space-y-1.5 text-sm">
+                        <li v-for="(label, id) in features.catalogue" :key="id" class="flex justify-between">
+                            <span>{{ label }}</span>
+                            <span :class="features.effective.includes(id) ? 'text-emerald-700' : 'text-slate-400'">{{ features.effective.includes(id) ? 'Included' : 'Not included' }}</span>
+                        </li>
+                    </ul>
+                    <p class="mt-2 text-xs text-slate-500">{{ features.custom ? 'Set for this code.' : 'Follows the default features.' }}
+                        <template v-if="features.threat_protection.length">Threat Protection on for: {{ features.threat_protection.map((x) => features.categories[x]).join(', ') }}.</template></p>
+                    <div class="mt-3 border-t border-slate-100 pt-3 text-sm">
+                        <div class="text-slate-500">Dedicated IP</div>
+                        <div v-for="s in dedicated_servers" :key="s.id"><Link :href="`/admin/servers/${s.id}`" class="font-mono text-brand-600 hover:underline">{{ s.ipv4 || s.hostname }}</Link> <span class="text-xs text-slate-500">{{ s.hostname }}</span></div>
+                        <div v-if="!dedicated_servers.length" class="text-slate-400">None. Assign one from a dedicated server's page.</div>
+                    </div>
+                </template>
+                <form v-else class="space-y-3 text-sm" @submit.prevent="saveFeatures">
+                    <label class="flex items-center gap-2"><input v-model="featForm.mode" type="radio" value="default"> Use defaults ({{ features.defaults.map((f) => features.catalogue[f]).join(', ') || 'none' }})</label>
+                    <label class="flex items-center gap-2"><input v-model="featForm.mode" type="radio" value="custom"> Choose for this code</label>
+                    <div v-if="featForm.mode === 'custom'" class="space-y-1.5 pl-6">
+                        <label v-for="(label, id) in features.catalogue" :key="id" class="flex items-center gap-2"><input v-model="featForm.list" type="checkbox" :value="id" class="rounded border-slate-300"> {{ label }}</label>
+                    </div>
+                    <p v-if="featForm.errors.features" class="field-error">{{ featForm.errors.features }}</p>
+                    <p class="text-xs text-slate-500">Changes apply to new browser connections (within an hour for connected browsers).</p>
+                    <div class="flex justify-end gap-2"><button type="button" class="btn-secondary" @click="editFeatures = false">Cancel</button><button class="btn-primary" :disabled="featForm.processing">Save</button></div>
+                </form>
+            </section>
+
+            <section class="card p-5">
+                <h2 class="mb-3 font-semibold">Billing</h2>
+                <dl class="space-y-2 text-sm">
+                    <div class="flex justify-between"><dt class="text-slate-500">Billed</dt><dd>{{ c.is_complimentary ? 'No (free)' : 'Yes' }}</dd></div>
+                    <template v-if="billing.subscription">
+                        <div class="flex justify-between"><dt class="text-slate-500">Subscription</dt><dd class="capitalize">{{ billing.subscription.status.replace('_', ' ') }}</dd></div>
+                        <div class="flex justify-between"><dt class="text-slate-500">Period ends</dt><dd>{{ dateTime(billing.subscription.current_period_end) }}</dd></div>
+                        <div class="flex justify-between"><dt class="text-slate-500">Auto-renew</dt><dd>{{ billing.subscription.auto_renew ? `On · ${billing.subscription.card_summary || 'card'}` : 'Off' }}</dd></div>
+                        <div class="flex justify-between gap-3"><dt class="text-slate-500">Buyer</dt><dd class="truncate">{{ billing.subscription.buyer_email }}</dd></div>
+                    </template>
+                </dl>
+                <div class="mt-3 flex gap-2">
+                    <select v-model="planId" class="input flex-1 text-sm" aria-label="Plan">
+                        <option value="">No plan (default features)</option>
+                        <option v-for="p in billing.plans" :key="p.id" :value="p.id">{{ p.name }}{{ p.active ? '' : ' (inactive)' }}</option>
+                    </select>
+                    <button class="btn-secondary text-sm" :disabled="String(planId) === String(c.plan_id ?? '')" @click="changePlan">Set</button>
+                </div>
+                <button v-if="!c.is_complimentary" class="btn-ghost mt-2 w-full text-sm" @click="comping = true">Make free (stop billing)</button>
+            </section>
+
+            <section class="card p-5">
                 <h2 class="mb-3 font-semibold">History</h2>
                 <ul class="space-y-2.5 text-sm">
                     <li v-for="h in history" :key="h.id">
@@ -128,6 +193,8 @@ const activeDevices = computed(() => props.devices.filter((d) => d.status === 'a
     <ConfirmDialog :open="!!confirming" :title="confirming ? `${meta[confirming].label}: ${c.label}` : ''" :message="confirming ? meta[confirming].msg : ''"
         :confirm-label="confirming ? meta[confirming].label : ''" :danger="confirming === 'revoke'" :processing="busy"
         @close="confirming = null" @confirm="act(confirming)" />
+    <ConfirmDialog :open="comping" title="Make this code free?" confirm-label="Make free"
+        message="Billing stops: automatic renewal is cancelled and the code no longer expires (you can still set an expiry date)." @close="comping = false" @confirm="comp" />
     <ConfirmDialog :open="!!removing" title="Sign out device" :message="removing ? `Sign out “${removing.name}”? It frees a device slot; the holder can sign in again with the code.` : ''"
         confirm-label="Sign out" danger @close="removing = null" @confirm="removeDevice" />
 </template>

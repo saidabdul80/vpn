@@ -17,7 +17,7 @@ const MaxCategories = 16
 
 // Set is an immutable collection of category lists. Safe for concurrent reads.
 type Set struct {
-	cats    []string        // index = bit
+	cats    []string          // index = bit
 	domains map[string]uint16 // domain -> category bitmask
 }
 

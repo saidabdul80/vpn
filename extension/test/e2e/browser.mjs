@@ -1,6 +1,7 @@
 // Drives Chromium with the extension. Run via run.sh (it starts the API and the proxy gateway).
 import { chromium } from 'playwright';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -14,6 +15,11 @@ const usage = async () => {
     return list.reduce((s, c) => s + (c.rx_bytes || 0) + (c.tx_bytes || 0), 0);
 };
 const step = (s) => console.log('  - ' + s);
+// What the node agent does: fetch the desired state from the API and hand it to the gateway (which reloads every second).
+const nodeSync = async () => {
+    execFileSync('php', ['artisan', 'tinker', `--execute=require '${join(import.meta.dirname, 'state.php')}';`], { cwd: process.env.E2E_BACKEND });
+    await new Promise((r) => setTimeout(r, 1500));
+};
 // Unique URLs so Chrome's HTTP cache never answers instead of the network.
 const fresh = (u) => `${u}${u.includes('?') ? '&' : '?'}e2e=${Date.now()}${Math.random().toString(36).slice(2, 8)}`;
 
@@ -140,6 +146,42 @@ try {
     await page.goto(fresh('https://example.org/'), { waitUntil: 'load' });
     assert.match(await page.title(), /Example Domain/);
     assert.ok((await usage()) > u3, 'request went through the gateway with a fresh token');
+
+    step('Threat Protection blocks listed sites (on by default for malware)');
+    await page.goto(fresh('http://blocked-e2e.example/'), { waitUntil: 'load' });
+    assert.match(await page.textContent('body'), /Threat Protection/, 'blocked page shown');
+
+    step('switching Threat Protection off takes effect without reconnecting');
+    await popup.click('#settings-btn');
+    await popup.waitForSelector('#tp:not([hidden]) #tp-options input[value=malware]');
+    assert.ok(await popup.isChecked('#tp-options input[value=malware]'));
+    await popup.screenshot({ path: join(OUT, 'popup-threat-protection.png') });
+    await popup.click('#tp-options input[value=malware]');
+    await popup.waitForSelector('text=Off.');
+    // What the node agent does: fetch desired state (now listing the revoked token) and hand it to the gateway.
+    await nodeSync();
+    await page.goto(fresh('http://blocked-e2e.example/'), { waitUntil: 'load' }).catch(() => {});
+    assert.doesNotMatch(await page.textContent('body'), /Threat Protection/, 'no longer blocked');
+    await popup.click('#tp-options input[value=malware]'); // back on for later users of this code
+    await popup.waitForFunction(() => !['', 'Saving…', 'Off.'].includes(document.getElementById('tp-status').textContent));
+    assert.match(await popup.textContent('#tp-status'), /^On\./);
+    await popup.click('#back');
+
+    step('dedicated IP and Double VPN are offered');
+    await popup.reload();
+    await popup.waitForSelector('text=Dedicated IP · Paris');
+    await popup.waitForSelector('#dvpn:not([hidden]) >> text=London → New York');
+    await popup.screenshot({ path: join(OUT, 'popup-privacy.png') });
+    await popup.click('text=London → New York');
+    await popup.waitForSelector('text=Double VPN · New York');
+    const conn = (await sw.evaluate(() => chrome.storage.local.get('connection'))).connection;
+    assert.equal(conn.route.id, 'gb-lon-01~us-nyc-01');
+    assert.equal(conn.proxy.host, 'gb-lon-01.vpn.ashlabtech.ng');
+    await popup.click('text=London, United Kingdom');
+    await popup.waitForSelector('text=Connected · London');
+    await nodeSync(); // the route token was revoked by the fresh connection
+    await page.goto(fresh('https://example.com/'), { waitUntil: 'load' });
+    assert.match(await page.title(), /Example Domain/, 'single-hop again after leaving the route');
 
     step('fail closed when the gateway is down');
     process.kill(Number(readFileSync(join(OUT, 'proxy.pid'), 'utf8')));

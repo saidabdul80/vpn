@@ -11,7 +11,9 @@ const menuOpen = ref(false);
 const nav = [
     { href: '/admin', label: 'Overview', perm: 'stats.view', icon: 'M3 12l9-9 9 9M5 10v10h5v-6h4v6h5V10' },
     { href: '/admin/servers', label: 'Servers', perm: 'servers.manage', icon: 'M4 5h16v5H4zM4 14h16v5H4zM8 7.5h.01M8 16.5h.01' },
+    { href: '/admin/privacy', label: 'Privacy features', perm: 'servers.manage', icon: 'M3 5h18l-7 8v6l-4 2v-8z' },
     { href: '/admin/codes', label: 'Access codes', perm: 'codes.manage', icon: 'M15 7a3 3 0 11-6 0 3 3 0 016 0zM12 10v11m0-4h3m-3-3h2' },
+    { href: '/admin/billing', label: 'Access & billing', perm: 'codes.manage', icon: 'M3 7h18v10H3zM3 10h18M7 14h3' },
     { href: '/admin/devices', label: 'Devices', perm: 'codes.manage', icon: 'M7 3h10a1 1 0 011 1v16a1 1 0 01-1 1H7a1 1 0 01-1-1V4a1 1 0 011-1zM11 18h2' },
     { href: '/admin/security', label: 'Security events', perm: 'audit.view', icon: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z' },
     { href: '/admin/audit', label: 'Audit log', perm: 'audit.view', icon: 'M8 4h8l4 4v12a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1h3M9 13h6M9 17h6' },

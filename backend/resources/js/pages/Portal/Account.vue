@@ -2,10 +2,11 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Head, router } from '@inertiajs/vue3';
 import ConfirmDialog from '../../components/ConfirmDialog.vue';
+import SubscriptionCard from '../../components/SubscriptionCard.vue';
 import { detect, onPresence, request } from '../../lib/extension';
 import { ago, bytes, date, flag, platform } from '../../lib/format';
 
-const props = defineProps({ access: Object, devices: Array, usage: Object, extension: Object });
+const props = defineProps({ access: Object, devices: Array, usage: Object, extension: Object, billing: Object });
 
 // ---- Extension state --------------------------------------------------------------------------
 const ext = ref('checking'); // checking | missing | ready
@@ -203,6 +204,7 @@ const slotsFree = computed(() => props.access.device_limit - props.devices.lengt
 
         <!-- Access -->
         <div class="space-y-6 lg:col-span-2">
+            <SubscriptionCard v-if="billing" :billing="billing" />
             <section class="card p-6">
                 <div class="flex items-baseline justify-between">
                     <h2 class="text-lg font-semibold">Devices</h2>

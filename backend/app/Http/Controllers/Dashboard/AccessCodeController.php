@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AccessCode;
 use App\Models\AuditLog;
 use App\Services\AccessCodeAdmin;
+use App\Support\Features;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -60,6 +61,19 @@ class AccessCodeController extends Controller
 
         return Inertia::render('AccessCodes/Show', [
             'code' => $accessCode,
+            'features' => [
+                'catalogue' => Features::ALL,
+                'custom' => $accessCode->features !== null,
+                'effective' => $accessCode->effectiveFeatures(),
+                'defaults' => Features::defaults(),
+                'threat_protection' => $accessCode->threatProtection(),
+                'categories' => Features::THREAT_CATEGORIES,
+            ],
+            'dedicated_servers' => $accessCode->dedicatedServers()->get(['id', 'hostname', 'ipv4', 'status']),
+            'billing' => [
+                'plans' => \App\Models\Plan::orderBy('sort_order')->get(['id', 'name', 'active']),
+                'subscription' => $accessCode->subscription()->with('plan:id,name')->first()?->only(['status', 'auto_renew', 'buyer_email', 'current_period_end', 'card_summary', 'plan']),
+            ],
             'devices' => $accessCode->devices()->orderByRaw("status = 'active' desc")->orderByDesc('last_seen_at')->limit(50)
                 ->get(['id', 'public_id', 'name', 'platform', 'app_version', 'status', 'last_seen_at', 'revoked_at', 'created_at']),
             'usage' => DB::table('usage_daily')->where('access_code_id', $accessCode->id)
@@ -75,6 +89,9 @@ class AccessCodeController extends Controller
             'label' => ['sometimes', 'string', 'max:255'],
             'device_limit' => ['sometimes', 'integer', 'min:1', 'max:50'],
             'expires_at' => ['sometimes', 'nullable', 'date'],
+            // null = use the plan's (or default) features; an array = exactly these.
+            'features' => ['sometimes', 'nullable', 'array'],
+            'features.*' => ['string', Rule::in(array_keys(Features::ALL))],
         ]);
         $this->admin->update($accessCode, $data, $request->user());
 
@@ -96,6 +113,19 @@ class AccessCodeController extends Controller
         }
 
         return $back;
+    }
+
+    /** Small search used by pickers (e.g. assigning a dedicated IP). */
+    public function lookup(Request $request): \Illuminate\Http\JsonResponse
+    {
+        $q = trim((string) $request->validate(['q' => ['nullable', 'string', 'max:64']])['q']);
+        $codes = AccessCode::query()->where('status', '!=', 'revoked')
+            ->when($q !== '', fn ($w) => $w->where(fn ($w) => $w->where('label', 'like', '%'.addcslashes($q, '%_\\').'%')
+                ->orWhere('code_hint', strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $q), -4)))
+                ->orWhere('id', ctype_digit($q) ? (int) $q : 0)))
+            ->orderByDesc('id')->limit(10)->get(['id', 'label', 'code_hint', 'status']);
+
+        return response()->json(['data' => $codes]);
     }
 
     public function removeDevice(Request $request, AccessCode $accessCode, string $publicId): RedirectResponse

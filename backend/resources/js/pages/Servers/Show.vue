@@ -5,12 +5,13 @@ import PageHeader from '../../components/PageHeader.vue';
 import StatusBadge from '../../components/StatusBadge.vue';
 import ConfirmDialog from '../../components/ConfirmDialog.vue';
 import CopyButton from '../../components/CopyButton.vue';
+import DedicatedIpPanel from '../../components/DedicatedIpPanel.vue';
 import LineChart from '../../components/LineChart.vue';
 import { SERIES } from '../../lib/colors';
 import { ago, dateTime, flag } from '../../lib/format';
 
 const props = defineProps({
-    server: Object, checks: Array, metrics: Array, connections_active: Number, runs: Array, manual_command: String, actions: Array,
+    server: Object, checks: Array, metrics: Array, connections_active: Number, runs: Array, manual_command: String, actions: Array, dedicated: Object,
 });
 const page = usePage();
 usePoll(10000, { only: ['server', 'checks', 'metrics', 'connections_active', 'runs'] });
@@ -229,6 +230,8 @@ const pct = (v) => `${Math.round(v)}%`;
                     <div class="flex justify-end gap-2"><button type="button" class="btn-secondary" @click="edit = false">Cancel</button><button class="btn-primary" :disabled="form.processing">Save</button></div>
                 </form>
             </section>
+
+            <DedicatedIpPanel :server="s" :dedicated="dedicated" />
         </div>
     </div>
 

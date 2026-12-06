@@ -41,18 +41,26 @@ async function proxyCredentials(details) {
 
 // ---- Connection -----------------------------------------------------------------------------
 
+/** A token this young is never replaced by a forced renewal (see proxyCredentials). */
+const FRESH_TOKEN_MS = 10_000;
+
 /** A valid proxy token for the current server, renewed when close to expiry. */
 let renewing = null;
 async function proxyToken({ force = false } = {}) {
     const { connection } = await local.get('connection');
     if (!connection) return null;
     const { proxy } = await session.get('proxy');
-    if (!force && proxy && proxy.server === connection.server.id && proxy.expires_at - Date.now() > PROXY_RENEW_BEFORE_MS) return proxy;
+    const key = targetKey(connection);
+    if (proxy && proxy.server === key) {
+        if (!force && proxy.expires_at - Date.now() > PROXY_RENEW_BEFORE_MS) return proxy;
+        // After a revocation every pending request is challenged again; one new token serves them all.
+        if (force && Date.now() - (proxy.fetched_at || 0) < FRESH_TOKEN_MS) return proxy;
+    }
     if (!renewing) {
         renewing = (async () => {
             try {
-                const r = await call('POST', 'proxy-tokens', { server_id: connection.server.id });
-                const p = { token: r.token, expires_at: Date.parse(r.expires_at), server: connection.server.id };
+                const r = await call('POST', 'proxy-tokens', target(connection));
+                const p = { token: r.token, expires_at: Date.parse(r.expires_at), server: key, fetched_at: Date.now() };
                 await session.set({ proxy: p });
                 if (r.proxy.host !== connection.proxy.host || r.proxy.port !== connection.proxy.port) {
                     connection.proxy = { host: r.proxy.host, port: r.proxy.port };
@@ -64,7 +72,9 @@ async function proxyToken({ force = false } = {}) {
                 if (e instanceof SignedOut) {
                     await disconnect('Your session ended. Enter your access code again.');
                 } else if (e instanceof ApiError && e.status === 404) {
-                    await setError('This server is no longer available. Choose another location.');
+                    await setError(connection.route ? 'This Double VPN route is no longer available. Choose another.' : 'This server is no longer available. Choose another location.');
+                } else if (e instanceof ApiError && e.status === 403) {
+                    await setError(e.message);
                 } else {
                     await setError(e.message);
                 }
@@ -74,6 +84,10 @@ async function proxyToken({ force = false } = {}) {
     }
     return renewing;
 }
+
+/** What a proxy token is requested for: one server, or a Double VPN route. */
+const target = (connection) => (connection.route ? { route_id: connection.route.id } : { server_id: connection.server.id });
+const targetKey = (connection) => connection.route?.id || connection.server.id;
 
 async function applyProxy(connection) {
     const { settings = {} } = await local.get('settings');
@@ -89,8 +103,25 @@ async function applyProxy(connection) {
     }
 }
 
-/** Connect to a server id, or pick the best server (optionally in a country) when id is null. */
-async function connect({ serverId = null, country = null } = {}) {
+/**
+ * Connect to a server id, a Double VPN route id, or the best server (optionally in a country).
+ * "fresh" asks the API to end this browser's older tokens: Chrome caches proxy credentials per
+ * host, so without it a previous token for the same entry server could keep being used.
+ */
+async function connect({ serverId = null, country = null, routeId = null } = {}) {
+    if (routeId) {
+        const r = await call('POST', 'proxy-tokens', { route_id: routeId, fresh: true });
+        const { data } = await call('GET', 'double-vpn-routes');
+        const route = data.find((x) => x.id === routeId);
+        if (!route) throw new Error('This Double VPN route is unavailable.');
+        return saveConnection({
+            server: { id: route.entry.id, country: route.exit.country, city: route.exit.city },
+            route: { id: route.id, entry: route.entry, exit: route.exit },
+            proxy: { host: r.proxy.host, port: r.proxy.port },
+            since: Date.now(),
+            choice: { routeId },
+        }, r, { routeId });
+    }
     let server;
     if (serverId) {
         const { data } = await call('GET', 'locations');
@@ -103,15 +134,18 @@ async function connect({ serverId = null, country = null } = {}) {
     if (!server || !(server.features || []).includes('browser_proxy')) {
         throw new Error(country ? 'No browser servers are available in that country right now.' : 'No browser servers are available right now.');
     }
-    const r = await call('POST', 'proxy-tokens', { server_id: server.id });
-    const connection = {
-        server: { id: server.id, country: server.country, city: server.city },
+    const r = await call('POST', 'proxy-tokens', { server_id: server.id, fresh: true });
+    return saveConnection({
+        server: { id: server.id, country: server.country, city: server.city, dedicatedIp: server.dedicated_ip || null },
         proxy: { host: r.proxy.host, port: r.proxy.port },
         since: Date.now(),
         choice: { serverId, country },
-    };
-    await session.set({ proxy: { token: r.token, expires_at: Date.parse(r.expires_at), server: server.id } });
-    await local.set({ connection, lastError: null, lastChoice: { serverId, country } });
+    }, r, { serverId, country });
+}
+
+async function saveConnection(connection, r, choice) {
+    await session.set({ proxy: { token: r.token, expires_at: Date.parse(r.expires_at), server: targetKey(connection), fetched_at: Date.now() } });
+    await local.set({ connection, lastError: null, lastChoice: choice });
     await applyProxy(connection);
     await chrome.alarms.create('renew-proxy-token', { periodInMinutes: 5 });
     await updateBadge();
@@ -216,6 +250,20 @@ const handlers = {
     async account() {
         const [me, devices] = await Promise.all([call('GET', 'me'), call('GET', 'devices')]);
         return { me, devices: devices.data };
+    },
+    // Phase 7: Threat Protection (account-wide) and Double VPN routes.
+    async privacy() {
+        const [settings, routes] = await Promise.all([call('GET', 'settings'), call('GET', 'double-vpn-routes')]);
+        return { settings, routes: routes.data };
+    },
+    async setThreatProtection({ categories }) {
+        const settings = await call('PATCH', 'settings', { threat_protection: Array.isArray(categories) ? categories : [] });
+        // The API revoked the old tokens; fetch one with the new categories so the next proxy challenge uses it.
+        if ((await local.get('connection')).connection) {
+            await session.remove('proxy');
+            await proxyToken();
+        }
+        return settings;
     },
 };
 

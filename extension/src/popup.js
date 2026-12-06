@@ -2,6 +2,7 @@
 const $ = (id) => document.getElementById(id);
 let st = null;
 let locations = [];
+let privacy = { settings: null, routes: [] };
 
 async function send(type, args) {
     const r = await chrome.runtime.sendMessage({ type, args });
@@ -33,13 +34,17 @@ function render() {
     show('main');
     const c = st.connection;
     $('status').classList.toggle('on', !!c);
-    $('status-title').textContent = c ? `Connected · ${c.server.city}` : 'Not connected';
-    $('status-sub').textContent = c ? `${flag(c.server.country)} Browser traffic exits via ${c.server.id}` : 'Your browser uses your normal connection.';
+    $('status-title').textContent = c ? (c.route ? `Double VPN · ${c.route.exit.city}` : `Connected · ${c.server.city}`) : 'Not connected';
+    $('status-sub').textContent = !c ? 'Your browser uses your normal connection.'
+        : c.route ? `${flag(c.route.entry.country)} ${c.route.entry.city} → ${flag(c.route.exit.country)} ${c.route.exit.city}`
+        : c.server.dedicatedIp ? `${flag(c.server.country)} Your dedicated IP ${c.server.dedicatedIp}`
+        : `${flag(c.server.country)} Browser traffic exits via ${c.server.id}`;
     $('toggle').textContent = c ? 'Disconnect' : 'Connect';
     $('toggle').className = c ? 'secondary wide big' : 'primary wide big';
     $('blocked').hidden = !st.proxyBlocked;
     showError(st.lastError);
     renderLocations();
+    renderRoutes();
 }
 
 function renderLocations() {
@@ -61,12 +66,20 @@ function renderLocations() {
     };
     if (!q) item('Fastest available', 'Auto', '*', () => connectTo({}), false);
     let shown = 0;
+    const isDedicated = (s) => (s.features || []).includes('dedicated_ip');
+    // The customer's own dedicated IPs come first.
+    for (const c of locations) for (const city of c.cities) for (const s of city.servers.filter(isDedicated)) {
+        if (q && !`${c.name} ${city.name} dedicated`.toLowerCase().includes(q)) continue;
+        item(`Dedicated IP · ${city.name}`, s.dedicated_ip || '', c.code, () => connectTo({ serverId: s.id }), current?.id === s.id && !st.connection?.route);
+        shown++;
+    }
     for (const c of locations) {
-        const cities = c.cities.filter((city) => !q || c.name.toLowerCase().includes(q) || city.name.toLowerCase().includes(q) || c.code.toLowerCase() === q);
+        const cities = c.cities.filter((city) => city.servers.some((s) => !isDedicated(s)))
+            .filter((city) => !q || c.name.toLowerCase().includes(q) || city.name.toLowerCase().includes(q) || c.code.toLowerCase() === q);
         for (const city of cities) {
-            const best = [...city.servers].sort((a, b) => ['low', 'medium', 'high'].indexOf(a.load) - ['low', 'medium', 'high'].indexOf(b.load))[0];
+            const best = city.servers.filter((s) => !isDedicated(s)).sort((a, b) => ['low', 'medium', 'high'].indexOf(a.load) - ['low', 'medium', 'high'].indexOf(b.load))[0];
             item(`${city.name}, ${c.name}`, best.load === 'high' ? 'Busy' : '', c.code,
-                () => connectTo({ serverId: best.id }), current && city.servers.some((s) => s.id === current.id));
+                () => connectTo({ serverId: best.id }), current && !st.connection?.route && city.servers.some((s) => s.id === current.id && !isDedicated(s)));
             shown++;
         }
     }
@@ -76,6 +89,67 @@ function renderLocations() {
         li.textContent = q ? 'No matching locations.' : 'No locations are available right now.';
         ul.append(li);
     }
+}
+
+function renderRoutes() {
+    const ul = $('routes');
+    ul.replaceChildren();
+    const routes = privacy.routes || [];
+    $('dvpn').hidden = !routes.length;
+    for (const r of routes) {
+        const li = document.createElement('li');
+        const b = document.createElement('button');
+        b.className = 'loc' + (st.connection?.route?.id === r.id ? ' current' : '');
+        const f = document.createElement('span'); f.className = 'flag'; f.textContent = flag(r.exit.country);
+        const n = document.createElement('span'); n.className = 'name'; n.textContent = `${r.entry.city} → ${r.exit.city}`;
+        const m = document.createElement('span'); m.className = 'meta'; m.textContent = `${flag(r.entry.country)}→${flag(r.exit.country)}`;
+        b.append(f, n, m);
+        b.addEventListener('click', () => connectTo({ routeId: r.id }));
+        li.append(b);
+        ul.append(li);
+    }
+}
+
+async function loadPrivacy() {
+    try {
+        privacy = await send('privacy');
+    } catch {
+        privacy = { settings: null, routes: [] };
+    }
+    renderRoutes();
+}
+
+function renderThreatProtection() {
+    const tp = privacy.settings?.threat_protection;
+    $('tp').hidden = !tp?.available;
+    if (!tp?.available) return;
+    const box = $('tp-options');
+    box.replaceChildren();
+    for (const cat of tp.categories) {
+        const label = document.createElement('label');
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.value = cat.id;
+        input.checked = tp.enabled.includes(cat.id);
+        input.addEventListener('change', saveThreatProtection);
+        label.append(input, document.createTextNode(cat.label));
+        box.append(label);
+    }
+}
+
+async function saveThreatProtection() {
+    const inputs = [...$('tp-options').querySelectorAll('input')];
+    const categories = inputs.filter((i) => i.checked).map((i) => i.value);
+    inputs.forEach((i) => (i.disabled = true));
+    $('tp-status').textContent = 'Saving…';
+    try {
+        const settings = await send('setThreatProtection', { categories });
+        privacy.settings = settings;
+        $('tp-status').textContent = categories.length ? 'On. Takes effect in a few seconds.' : 'Off.';
+    } catch (e) {
+        $('tp-status').textContent = e.message;
+    }
+    renderThreatProtection();
 }
 
 async function connectTo(args) {
@@ -117,6 +191,7 @@ $('signin-form').addEventListener('submit', async (e) => {
         $('code').value = '';
         render();
         loadLocations();
+        loadPrivacy();
     } catch (err) {
         showError(err.status === 403 ? 'This code has reached its device limit. Remove a device in another Ashlab app, or ask for a higher limit.' : err.message);
     }
@@ -141,6 +216,8 @@ $('settings-btn').addEventListener('click', async () => {
     $('webrtc').checked = st.settings.webrtc;
     $('exclusions').value = st.settings.exclusions.join('\n');
     $('invalid').hidden = true;
+    renderThreatProtection();
+    loadPrivacy().then(renderThreatProtection);
     const dl = $('account');
     dl.replaceChildren();
     const row = (k, v) => { const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd'); dd.textContent = v; dl.append(dt, dd); };
@@ -150,6 +227,7 @@ $('settings-btn').addEventListener('click', async () => {
         row('Expires', me.expires_at ? new Date(me.expires_at).toLocaleDateString() : 'Never');
         row('Devices', `${me.devices_in_use} of ${me.device_limit}`);
         row('This browser', me.current_device.name);
+        for (const d of me.dedicated_servers || []) row('Dedicated IP', d.ip || d.id);
     } catch (e) {
         row('Access', st.access?.label || '—');
     }
@@ -172,5 +250,8 @@ $('signout').addEventListener('click', async () => {
 (async () => {
     st = await send('state');
     render();
-    if (st.signedIn) loadLocations();
+    if (st.signedIn) {
+        loadLocations();
+        loadPrivacy();
+    }
 })();

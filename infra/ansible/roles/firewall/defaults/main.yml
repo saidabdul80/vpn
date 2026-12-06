@@ -6,6 +6,8 @@ ashlab_wg_gateway: 10.8.0.1
 ashlab_wg_port: 51820
 ashlab_wg_alt_ports: [443]
 ashlab_proxy_port: 8443
+# Extra TCP ports redirected to the proxy gateway. Browsers use 443 (looks like ordinary HTTPS; passes restrictive networks).
+ashlab_proxy_alt_ports: [443]
 ashlab_proxy_user: ashlab-proxy
 ashlab_acme_http_port_open: true
 # Required: CIDRs allowed to SSH (your bastion / office IPs). No default on purpose.

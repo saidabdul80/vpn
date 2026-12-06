@@ -9,3 +9,5 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('ashlab:maintain')->everyMinute()->withoutOverlapping();
+Schedule::command('ashlab:blocklists')->dailyAt('03:30')->withoutOverlapping();
+Schedule::command('ashlab:billing')->hourly()->withoutOverlapping();

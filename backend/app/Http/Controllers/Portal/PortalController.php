@@ -88,6 +88,7 @@ class PortalController extends Controller
             'usage' => DB::table('usage_daily')->where('access_code_id', $code->id)
                 ->where('date', '>=', now()->subDays(29)->toDateString())
                 ->selectRaw('COALESCE(SUM(rx_bytes),0) as rx, COALESCE(SUM(tx_bytes),0) as tx')->first(),
+            'billing' => BillingController::accountJson($code, app(\App\Services\Billing\Billing::class)),
             'extension' => [
                 'download' => is_file((string) config('ashlab.extension.zip')),
                 'store_url' => config('ashlab.extension.store_url'),

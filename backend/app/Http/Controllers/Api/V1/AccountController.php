@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Device;
 use App\Services\Connections;
+use App\Support\Features;
+use Illuminate\Validation\Rule;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -22,8 +24,51 @@ class AccountController extends Controller
             'expires_at' => $code->expires_at,
             'device_limit' => $code->device_limit,
             'devices_in_use' => $code->activeDeviceCount(),
+            'features' => $code->effectiveFeatures(),
+            'dedicated_servers' => $code->dedicatedServers()->get(['hostname', 'ipv4'])
+                ->map(fn ($s) => ['id' => $s->hostname, 'ip' => $s->ipv4])->values(),
             'current_device' => AuthController::deviceJsonStatic($request->attributes->get('device')),
         ]);
+    }
+
+    /** Account preferences shared by all devices (Threat Protection). */
+    public function settings(Request $request): JsonResponse
+    {
+        return response()->json($this->settingsJson($request->user()));
+    }
+
+    public function updateSettings(Request $request): JsonResponse
+    {
+        $code = $request->user();
+        $data = $request->validate([
+            'threat_protection' => ['present', 'array', 'max:8'],
+            'threat_protection.*' => ['string', Rule::in(array_keys(Features::THREAT_CATEGORIES))],
+        ]);
+        if (! $code->hasFeature(Features::THREAT_PROTECTION) && $data['threat_protection']) {
+            return response()->json(['message' => 'Threat Protection is not included in your access.'], 403);
+        }
+        $before = $code->threatProtection();
+        $code->forceFill(['settings' => array_merge($code->settings ?? [],
+            ['threat_protection' => array_values(array_unique($data['threat_protection']))])])->save();
+
+        // Proxy tokens carry the categories. Revoking them makes every browser of this
+        // code re-authenticate (and pick up a token with the new categories) right away.
+        if ($before !== $code->threatProtection()) {
+            app(\App\Services\ProxyTokens::class)->revokeForDevices($code->devices()->pluck('id'));
+        }
+        return response()->json($this->settingsJson($code));
+    }
+
+    public static function settingsJson($code): array
+    {
+        return [
+            'threat_protection' => [
+                'available' => $code->hasFeature(Features::THREAT_PROTECTION),
+                'enabled' => $code->threatProtection(),
+                'categories' => collect(Features::THREAT_CATEGORIES)->map(fn ($label, $id) => ['id' => $id, 'label' => $label])->values(),
+            ],
+            'double_vpn' => ['available' => $code->hasFeature(Features::DOUBLE_VPN)],
+        ];
     }
 
     public function devices(Request $request): JsonResponse

@@ -53,3 +53,34 @@ func TestNewVerifierRejectsBadKey(t *testing.T) {
 		t.Fatal("expected error for empty server id")
 	}
 }
+
+func TestOptionalClaims(t *testing.T) {
+	sk, pk := NewKeyPair()
+	v, _ := NewVerifier("gb-lon-01", []string{pk})
+	now := time.Now()
+	tok, err := IssueWith(sk, "j", "dev", "gb-lon-01", now, time.Hour, Options{
+		ThreatProtection: []string{"malware", "ads"},
+		Next:             &Hop{Host: "us-nyc-01.vpn.example.com", Port: 443, Token: "inner"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := v.Verify(tok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(c.ThreatProtection, ",") != "malware,ads" || c.Next == nil || c.Next.Host != "us-nyc-01.vpn.example.com" || c.Relay {
+		t.Fatalf("claims = %+v", c)
+	}
+	for name, o := range map[string]Options{
+		"bad category":   {ThreatProtection: []string{"Mal ware"}},
+		"bad hop host":   {Next: &Hop{Host: "evil host", Port: 443, Token: "x"}},
+		"bad hop port":   {Next: &Hop{Host: "a.example", Port: 0, Token: "x"}},
+		"relay with hop": {Relay: true, Next: &Hop{Host: "a.example", Port: 443, Token: "x"}},
+	} {
+		tok, _ := IssueWith(sk, "j", "dev", "gb-lon-01", now, time.Hour, o)
+		if _, err := v.Verify(tok); err != ErrInvalid {
+			t.Errorf("%s: want ErrInvalid, got %v", name, err)
+		}
+	}
+}

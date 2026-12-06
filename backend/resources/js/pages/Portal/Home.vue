@@ -1,10 +1,11 @@
 <script setup>
-import { Head, useForm } from '@inertiajs/vue3';
+import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import { flag } from '../../lib/format';
 
 defineProps({ locations: { type: Array, default: () => [] } });
 
 const form = useForm({ code: '' });
+const billing = usePage().props.billing_enabled;
 const format = (e) => {
     const raw = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 32);
     form.code = raw.match(/.{1,5}/g)?.join('-') || '';
@@ -30,7 +31,9 @@ const faqs = [
     ['What do you log?', 'Your devices (name and type), when they were last active, and how much data your account used each day. Never the sites you visit, your DNS lookups or the content of your traffic.'],
     ['How many devices can I use?', 'Each access code has a device limit set by your administrator. Your account page shows your devices and lets you sign one out to free a slot.'],
     ['Will streaming services work?', 'Not reliably. Many streaming services block VPN and cloud server addresses, and we don\'t try to get around that.'],
-    ['I lost my access code', 'Ask your Ashlab administrator. They can issue a new code; the old one stops working and your settings are kept.'],
+    ['I lost my access code', billing
+        ? 'If you bought it, use "Lost your code?" to get a new one by email. Otherwise ask your Ashlab administrator. The old code stops working; your plan is kept.'
+        : 'Ask your Ashlab administrator. They can issue a new code; the old one stops working and your settings are kept.'],
 ];
 </script>
 
@@ -65,7 +68,8 @@ const faqs = [
                 </div>
                 <button class="btn-primary w-full py-2.5" :disabled="form.processing">Sign in</button>
             </form>
-            <p class="mt-6 text-xs text-slate-500">Don't have a code? Ask your Ashlab administrator.</p>
+            <p v-if="billing" class="mt-6 text-xs text-slate-500">Don't have a code? <Link href="/pricing" class="text-brand-600 hover:underline">Buy a plan</Link> · <Link href="/billing/recover" class="text-brand-600 hover:underline">Lost your code?</Link></p>
+            <p v-else class="mt-6 text-xs text-slate-500">Don't have a code? Ask your Ashlab administrator.</p>
         </div>
     </section>
 

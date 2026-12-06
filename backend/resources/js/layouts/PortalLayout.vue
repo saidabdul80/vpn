@@ -17,7 +17,10 @@ const signedIn = computed(() => page.url.startsWith('/account'));
                     </svg>
                     <span class="text-lg font-semibold">Ashlab VPN</span>
                 </Link>
-                <button v-if="signedIn" class="btn-ghost" @click="router.post('/account/logout')">Sign out</button>
+                <div class="flex items-center gap-2">
+                    <Link v-if="page.props.billing_enabled" href="/pricing" class="btn-ghost">Pricing</Link>
+                    <button v-if="signedIn" class="btn-ghost" @click="router.post('/account/logout')">Sign out</button>
+                </div>
             </div>
         </header>
         <main class="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6 sm:py-12"><slot /></main>

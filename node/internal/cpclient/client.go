@@ -165,3 +165,33 @@ func (c *Client) Renew(ctx context.Context, csrPEM string) (string, error) {
 	}
 	return out.CertificatePEM, nil
 }
+
+// Download fetches a raw file (e.g. a compiled blocklist) of at most maxBytes.
+func (c *Client) Download(ctx context.Context, path string, maxBytes int64) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "ashlab-agent/"+c.Version)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return nil, ErrUnauthorized
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GET %s: HTTP %d", path, resp.StatusCode)
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > maxBytes {
+		return nil, fmt.Errorf("GET %s: larger than %d bytes", path, maxBytes)
+	}
+	return b, nil
+}

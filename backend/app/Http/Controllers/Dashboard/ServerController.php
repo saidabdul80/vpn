@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Dashboard;
 
 use App\Http\Controllers\Admin\ServerController as ApiServers;
 use App\Http\Controllers\Controller;
+use App\Models\AccessCode;
 use App\Models\ProvisioningRun;
 use App\Models\Server;
 use App\Services\Audit;
+use App\Services\DedicatedIps;
 use App\Services\ServerLifecycle;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -17,7 +19,7 @@ use Inertia\Response;
 
 class ServerController extends Controller
 {
-    public function __construct(private ServerLifecycle $lifecycle) {}
+    public function __construct(private ServerLifecycle $lifecycle, private DedicatedIps $dedicated) {}
 
     public function index(Request $request): Response
     {
@@ -69,6 +71,14 @@ class ServerController extends Controller
             'runs' => fn () => ProvisioningRun::with('admin:id,name')->where('server_id', $server->id)
                 ->orderByDesc('id')->limit(5)->get(),
             'manual_command' => $this->lifecycle->manualCommand($server, null),
+            'dedicated' => [
+                'enabled' => $server->dedicated,
+                'owner' => $server->dedicatedTo ? ['id' => $server->dedicatedTo->id, 'label' => $server->dedicatedTo->label,
+                    'code_hint' => $server->dedicatedTo->code_hint, 'status' => $server->dedicatedTo->status] : null,
+                'assigned_at' => $server->dedicated_assigned_at,
+                'released_at' => $server->dedicated_released_at,
+                'cooldown_until' => $server->dedicated_released_at?->copy()->addHours((int) config('ashlab.dedicated_ip.cooldown_hours')),
+            ],
             'actions' => ServerLifecycle::ACTIONS,
         ]);
     }
@@ -82,6 +92,30 @@ class ServerController extends Controller
         Audit::log($request->user(), 'server.updated', $server, array_keys($data));
 
         return back()->with('success', 'Server updated.');
+    }
+
+    /** Dedicated IP: mark/unmark, assign to a code, release. */
+    public function dedicated(Request $request, Server $server, string $op): RedirectResponse
+    {
+        switch ($op) {
+            case 'mark':
+                $this->dedicated->setDedicated($server, $request->validate(['dedicated' => ['required', 'boolean']])['dedicated'], $request->user());
+
+                return back()->with('success', $server->dedicated
+                    ? "{$server->hostname} is now a dedicated server. Shared users were moved off it."
+                    : "{$server->hostname} is a shared server again.");
+            case 'assign':
+                $data = $request->validate(['access_code_id' => ['required', 'integer', 'exists:access_codes,id'], 'force' => ['sometimes', 'boolean']]);
+                $code = AccessCode::findOrFail($data['access_code_id']);
+                $this->dedicated->assign($server, $code, $request->user(), (bool) ($data['force'] ?? false));
+
+                return back()->with('success', "Dedicated IP {$server->ipv4} assigned to “{$code->label}”.");
+            case 'release':
+                $this->dedicated->release($server, $request->user());
+
+                return back()->with('success', 'Dedicated IP released.');
+        }
+        abort(404);
     }
 
     public function action(Request $request, Server $server, string $action): RedirectResponse

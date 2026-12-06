@@ -4,17 +4,14 @@ import (
 	"crypto/tls"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ashlabtech/ashlab-vpn/node/internal/blocklist"
-	"github.com/ashlabtech/ashlab-vpn/node/internal/netpolicy"
 	"github.com/ashlabtech/ashlab-vpn/node/internal/protocol"
 	"github.com/ashlabtech/ashlab-vpn/node/internal/token"
 )
@@ -192,9 +189,6 @@ func TestMalformedClaimsRejected(t *testing.T) {
 	f := setup(t)
 	// A relay token that also names a next hop is invalid.
 	bad := f.tokWith(t, "m1", "dev-1", "gb-lon-01", token.Options{Relay: true, Next: &token.Hop{Host: "a.example", Port: 443, Token: "t"}})
-	if _, err := token.NewVerifier("gb-lon-01", []string{f.pk}); err != nil {
-		t.Fatal(err)
-	}
 	resp, err := f.client(bad).Get(f.upstream.URL)
 	if err != nil {
 		t.Fatal(err)
@@ -204,7 +198,3 @@ func TestMalformedClaimsRejected(t *testing.T) {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
 }
-
-var _ = url.URL{}
-var _ = slog.Default
-var _ = netpolicy.Default

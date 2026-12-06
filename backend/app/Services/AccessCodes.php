@@ -54,7 +54,7 @@ class AccessCodes
             'code_hint' => substr($this->normalize($plain), -4),
             'device_limit' => $attrs['device_limit'] ?? config('ashlab.access_codes.default_device_limit'),
             'expires_at' => $attrs['expires_at'] ?? null,
-            'features' => $attrs['features'] ?? [],
+            'features' => $attrs['features'] ?? null, // null = plan or default features
             'source' => $attrs['source'] ?? 'admin',
             'is_complimentary' => $attrs['is_complimentary'] ?? true,
             'status' => 'active',

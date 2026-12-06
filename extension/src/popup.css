@@ -44,3 +44,8 @@ textarea { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12p
 .account { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0 0 12px; font-size: 13px; }
 .account dt { color: var(--muted); } .account dd { margin: 0; text-align: right; }
 code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+.tp { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 8px 0 16px; }
+.tp legend { padding: 0 4px; }
+.tp label { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+.tp input { width: auto; }
+.badge { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--brand) 15%, transparent); color: var(--brand); }

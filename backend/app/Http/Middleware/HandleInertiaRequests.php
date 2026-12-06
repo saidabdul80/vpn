@@ -56,6 +56,8 @@ class HandleInertiaRequests extends Middleware
                 'secret' => $request->session()->get('secret'),
             ],
             'provisioner' => fn () => $request->is('admin', 'admin/*') ? config('ashlab.provisioner.mode') : null,
+            // Customer pages show "Pricing" / "Lost your code?" only while billing is on.
+            'billing_enabled' => fn () => $request->is('admin', 'admin/*') ? null : app(\App\Services\Billing\Billing::class)->enabled(),
         ];
     }
 }

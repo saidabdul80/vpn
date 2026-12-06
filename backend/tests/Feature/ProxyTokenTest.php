@@ -15,7 +15,7 @@ class ProxyTokenTest extends TestCase
         [$j, $device] = $this->loginWithCode($plain, ['platform' => 'chrome', 'wg_public_key' => null]);
 
         $r = $this->postJson('/api/v1/proxy-tokens', ['server_id' => 'gb-lon-01'], $this->bearer($j['access_token']))
-            ->assertCreated()->assertJsonPath('proxy.host', 'gb-lon-01.vpn.ashlabtech.ng')->assertJsonPath('proxy.port', 8443);
+            ->assertCreated()->assertJsonPath('proxy.host', 'gb-lon-01.vpn.ashlabtech.ng')->assertJsonPath('proxy.port', 443);
 
         $bin = base_path('../node/bin/ashlab-labcp');
         if (! is_executable($bin)) {

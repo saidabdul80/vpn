@@ -4,13 +4,14 @@ namespace App\Services;
 
 use App\Models\Connection;
 use App\Models\Device;
+use App\Models\DoubleVpnRoute;
 use App\Models\ProxyToken;
 use App\Models\Server;
 
 /** Builds the full desired-state snapshot for a node (docs/agent-protocol.md). */
 class DesiredState
 {
-    public function __construct(private ProxyTokens $proxyTokens) {}
+    public function __construct(private ProxyTokens $proxyTokens, private Blocklists $blocklists) {}
 
     public function build(Server $server): array
     {
@@ -58,6 +59,11 @@ class DesiredState
                 'revoked_jtis' => $revokedJtis,
                 'revoked_subjects' => $revokedSubjects,
                 'max_conns_per_token' => (int) config('ashlab.proxy.max_conns_per_token', 256),
+                'blocklists' => $this->blocklists->forNodes(),
+                // Double VPN: entry nodes allowed to relay through this node.
+                'relay_sources' => DoubleVpnRoute::where('exit_server_id', $server->id)->where('active', true)
+                    ->join('servers', 'servers.id', '=', 'double_vpn_routes.entry_server_id')
+                    ->whereNotNull('servers.ipv4')->distinct()->pluck('servers.ipv4')->values()->all(),
             ],
         ];
     }

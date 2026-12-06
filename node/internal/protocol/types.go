@@ -115,6 +115,8 @@ type PeerCounter struct {
 type ProxyUsage struct {
 	BootID   string              `json:"boot_id"`
 	Counters []ProxySubjectUsage `json:"counters"`
+	// Blocked is the number of requests refused by Threat Protection since start.
+	Blocked int64 `json:"blocked,omitempty"`
 }
 
 // ProxySubjectUsage is the cumulative traffic of one token subject (device).

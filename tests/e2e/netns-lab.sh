@@ -64,7 +64,7 @@ srv sysctl -qw net.ipv4.ip_forward=1
 echo "== firewall: render production template and load it into the node namespace"
 "$ANSIBLE" localhost -c local -m ansible.builtin.template \
   -a "src=$ROOT/infra/ansible/roles/firewall/templates/nftables.conf.j2 dest=$LAB/nftables.conf" \
-  -e '{"ashlab_wan_interface":"s-inet","ashlab_wg_interface":"wg0","ashlab_wg_subnet":"10.8.0.0/16","ashlab_wg_gateway":"10.8.0.1","ashlab_wg_port":51820,"ashlab_wg_alt_ports":[443],"ashlab_proxy_port":8443,"ashlab_proxy_user":"","ashlab_acme_http_port_open":false,"ashlab_ssh_allowed_cidrs":["192.0.2.2/32"],"ashlab_public_ipv4":"203.0.113.99"}' >/dev/null 2>&1
+  -e '{"ashlab_wan_interface":"s-inet","ashlab_wg_interface":"wg0","ashlab_wg_subnet":"10.8.0.0/16","ashlab_wg_gateway":"10.8.0.1","ashlab_wg_port":51820,"ashlab_wg_alt_ports":[443],"ashlab_proxy_port":8443,"ashlab_proxy_alt_ports":[443],"ashlab_proxy_user":"","ashlab_acme_http_port_open":false,"ashlab_ssh_allowed_cidrs":["192.0.2.2/32"],"ashlab_public_ipv4":"203.0.113.99"}' >/dev/null 2>&1
 check "nftables ruleset loads" srv nft -f "$LAB/nftables.conf"
 
 echo "== services"

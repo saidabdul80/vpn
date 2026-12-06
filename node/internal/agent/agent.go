@@ -6,6 +6,8 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,8 +16,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -29,11 +33,14 @@ import (
 
 // Config is /etc/ashlab/agent.json.
 type Config struct {
-	ControlPlaneURL  string   `json:"control_plane_url"`
-	ServerCAFile     string   `json:"server_ca_file,omitempty"`
-	DataDir          string   `json:"data_dir"`
-	Interface        string   `json:"interface"`
-	ProxyStateFile   string   `json:"proxy_state_file"`
+	ControlPlaneURL string `json:"control_plane_url"`
+	ServerCAFile    string `json:"server_ca_file,omitempty"`
+	DataDir         string `json:"data_dir"`
+	Interface       string `json:"interface"`
+	ProxyStateFile  string `json:"proxy_state_file"`
+	// BlocklistDir holds downloaded Threat Protection lists; it must be readable by
+	// the proxy user. Default: "blocklists" next to proxy_state_file.
+	BlocklistDir     string   `json:"blocklist_dir,omitempty"`
 	ProxyUsageURL    string   `json:"proxy_usage_url,omitempty"`
 	Services         []string `json:"services"`
 	HeartbeatSeconds int      `json:"heartbeat_seconds"`
@@ -49,6 +56,9 @@ func LoadConfig(path string) (*Config, error) {
 	}
 	if !strings.HasPrefix(c.ControlPlaneURL, "https://") {
 		return nil, errors.New("control_plane_url must be https")
+	}
+	if c.BlocklistDir == "" {
+		c.BlocklistDir = filepath.Join(filepath.Dir(c.ProxyStateFile), "blocklists")
 	}
 	if c.HeartbeatSeconds < 5 || c.PollWaitSeconds < 1 || c.PollWaitSeconds > 60 {
 		return nil, errors.New("heartbeat_seconds must be >= 5 and poll_wait_seconds in 1..60")
@@ -139,6 +149,9 @@ type Agent struct {
 	sampler    metrics.Sampler
 	applied    atomic.Int64
 	proxyHTTP  *http.Client
+
+	blMu      sync.Mutex
+	blPending bool // some list could not be downloaded; resync retries
 }
 
 // New prepares an agent from an enrolled data dir.
@@ -203,7 +216,7 @@ func (a *Agent) apply(st *protocol.DesiredState, persist bool) error {
 	if len(res.Rejected) > 0 {
 		a.log.Warn("rejected peers from control plane", "count", len(res.Rejected), "reasons", res.Rejected)
 	}
-	if err := fsutil.WriteJSON(a.cfg.ProxyStateFile, proxyFile{ServerID: a.enrollment.ServerID, ProxyState: st.Proxy}, 0o644); err != nil {
+	if err := a.writeProxyFile(st.Proxy); err != nil {
 		return fmt.Errorf("proxy state: %w", err)
 	}
 	if persist {
@@ -222,6 +235,98 @@ func (a *Agent) apply(st *protocol.DesiredState, persist bool) error {
 type proxyFile struct {
 	ServerID string `json:"server_id"`
 	protocol.ProxyState
+	// BlocklistFiles maps category → local file the proxy should load.
+	BlocklistFiles map[string]string `json:"blocklist_files,omitempty"`
+}
+
+// MaxBlocklistBytes bounds one downloaded category file.
+const MaxBlocklistBytes = 64 << 20
+
+var (
+	blCategoryRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
+	blVersionRe  = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
+
+func (a *Agent) writeProxyFile(ps protocol.ProxyState) error {
+	files := a.syncBlocklists(ps.Blocklists)
+	return fsutil.WriteJSON(a.cfg.ProxyStateFile, proxyFile{ServerID: a.enrollment.ServerID, ProxyState: ps, BlocklistFiles: files}, 0o644)
+}
+
+// syncBlocklists makes sure each listed version is on disk (verifying its
+// SHA-256), falls back to the newest older file of a category when a download
+// fails, and removes files that are no longer used.
+func (a *Agent) syncBlocklists(want []protocol.Blocklist) map[string]string {
+	a.blMu.Lock()
+	defer a.blMu.Unlock()
+	dir := a.cfg.BlocklistDir
+	files := map[string]string{}
+	pending := false
+	if len(want) > 0 {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			a.log.Error("blocklist dir", "err", err)
+			a.blPending = true
+			return files
+		}
+	}
+	for _, bl := range want {
+		if !blCategoryRe.MatchString(bl.Category) || !blVersionRe.MatchString(bl.Version) {
+			a.log.Warn("ignoring malformed blocklist entry", "category", bl.Category)
+			continue
+		}
+		path := filepath.Join(dir, bl.Category+"-"+bl.Version+".txt")
+		if _, err := os.Stat(path); err != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			b, err := a.client.Download(ctx, "/blocklists/"+bl.Category+"?version="+bl.Version, MaxBlocklistBytes)
+			cancel()
+			if err == nil {
+				sum := sha256.Sum256(b)
+				if hex.EncodeToString(sum[:]) != bl.Version {
+					err = errors.New("checksum mismatch")
+				}
+			}
+			if err == nil {
+				err = fsutil.WriteAtomic(path, b, 0o644)
+			}
+			if err != nil {
+				a.log.Warn("blocklist download failed; keeping previous list", "category", bl.Category, "err", err)
+				pending = true
+				if old := newestFile(dir, bl.Category+"-*.txt"); old != "" {
+					files[bl.Category] = old
+				}
+				continue
+			}
+			a.log.Info("blocklist updated", "category", bl.Category, "entries", bl.Entries)
+		}
+		files[bl.Category] = path
+	}
+	// Remove lists that are no longer referenced (only when everything is in place).
+	if !pending {
+		keep := map[string]bool{}
+		for _, p := range files {
+			keep[p] = true
+		}
+		if old, _ := filepath.Glob(filepath.Join(dir, "*.txt")); len(old) > 0 {
+			for _, p := range old {
+				if !keep[p] {
+					_ = os.Remove(p)
+				}
+			}
+		}
+	}
+	a.blPending = pending
+	return files
+}
+
+func newestFile(dir, pattern string) string {
+	matches, _ := filepath.Glob(filepath.Join(dir, pattern))
+	var best string
+	var bestMod time.Time
+	for _, m := range matches {
+		if st, err := os.Stat(m); err == nil && st.ModTime().After(bestMod) {
+			best, bestMod = m, st.ModTime()
+		}
+	}
+	return best
 }
 
 func (a *Agent) pollLoop(ctx context.Context) {
@@ -263,6 +368,14 @@ func (a *Agent) resyncLoop(ctx context.Context) {
 			if err := fsutil.ReadJSON(a.cfg.path(FileState), &st); err == nil {
 				if _, err := a.wg.Reconcile(st.Peers); err != nil {
 					a.log.Warn("resync failed", "err", err)
+				}
+				a.blMu.Lock()
+				retry := a.blPending
+				a.blMu.Unlock()
+				if retry && st.Revision == a.applied.Load() {
+					if err := a.writeProxyFile(st.Proxy); err != nil {
+						a.log.Warn("proxy state rewrite failed", "err", err)
+					}
 				}
 			}
 		}

@@ -36,8 +36,9 @@ php artisan serve --host=127.0.0.1 --port="$API_PORT" >"$OUT/api.log" 2>&1 & pid
 echo "==> Proxy gateway (self-signed certificate)"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 -subj "/CN=gb-lon-01.vpn.ashlabtech.ng" \
   -addext "subjectAltName=DNS:gb-lon-01.vpn.ashlabtech.ng" -keyout "$OUT/proxy.key" -out "$OUT/proxy.pem" 2>/dev/null
+printf 'blocked-e2e.example\n' >"$OUT/malware.txt"   # Threat Protection list (category "malware")
 cat >"$OUT/proxy-state.json" <<JSON
-{"server_id":"gb-lon-01","enabled":true,"verify_keys":["$PUB"],"revoked_jtis":[],"revoked_subjects":[]}
+{"server_id":"gb-lon-01","enabled":true,"verify_keys":["$PUB"],"revoked_jtis":[],"revoked_subjects":[],"blocklist_files":{"malware":"$OUT/malware.txt"}}
 JSON
 cat >"$OUT/proxy.json" <<JSON
 {"listen":"127.0.0.1:8443","cert_file":"$OUT/proxy.pem","key_file":"$OUT/proxy.key","state_file":"$OUT/proxy-state.json","admin_listen":"127.0.0.1:9101"}
@@ -48,4 +49,4 @@ for _ in $(seq 50); do curl -sf "http://127.0.0.1:$API_PORT/up" >/dev/null && cu
 
 echo "==> Browser"
 cd "$EXT"
-E2E_OUT=$OUT E2E_EXT="$EXT/dist-test/unpacked" node "$HERE/browser.mjs"
+E2E_OUT=$OUT E2E_EXT="$EXT/dist-test/unpacked" E2E_BACKEND="$ROOT/backend" node "$HERE/browser.mjs"

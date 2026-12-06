@@ -12,7 +12,9 @@ use App\Services\Audit;
 use App\Services\Connections;
 use App\Services\DesiredState;
 use App\Services\ServerRevisions;
+use App\Services\Blocklists;
 use Illuminate\Http\JsonResponse;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Cache;
@@ -125,6 +127,7 @@ class AgentController extends Controller
             'proxy_usage.counters.*.sub' => ['required', 'string', 'max:40'],
             'proxy_usage.counters.*.rx_bytes' => ['required', 'integer', 'min:0'],
             'proxy_usage.counters.*.tx_bytes' => ['required', 'integer', 'min:0'],
+            'proxy_usage.blocked' => ['nullable', 'integer', 'min:0'],
             'services' => ['nullable', 'array'],
             'cert_not_after' => ['nullable', 'integer'],
         ]);
@@ -138,6 +141,8 @@ class AgentController extends Controller
                 'cpu_percent' => $hb['cpu_percent'] ?? null, 'memory_percent' => $hb['memory_percent'] ?? null,
                 'load1' => $hb['load1'] ?? null, 'uptime_seconds' => $hb['uptime_seconds'] ?? null,
                 'services' => $hb['services'] ?? [], 'peers_total' => $hb['peers_total'] ?? 0,
+                // Requests refused by Threat Protection since the proxy started (a count only).
+                'tp_blocked' => (int) ($hb['proxy_usage']['blocked'] ?? 0),
             ],
             'status' => $server->status === 'degraded' ? 'active' : $server->status,
         ])->save();
@@ -156,6 +161,17 @@ class AgentController extends Controller
         $this->closeIdleConnections($server);
 
         return response()->noContent();
+    }
+
+    /** Compiled Threat Protection list, addressed by its SHA-256 (see DesiredState blocklists). */
+    public function blocklist(Request $request, Blocklists $blocklists, string $category): BinaryFileResponse|Response
+    {
+        $path = $blocklists->fileFor($category, (string) $request->query('version'));
+        if (! $path) {
+            return response('', 404);
+        }
+
+        return response()->file($path, ['Content-Type' => 'text/plain; charset=utf-8', 'Cache-Control' => 'no-store']);
     }
 
     public function renew(Request $request): JsonResponse

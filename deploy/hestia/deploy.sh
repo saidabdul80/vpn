@@ -1,16 +1,35 @@
 #!/usr/bin/env bash
-# Deploy (or update) the Laravel control plane into the Hestia web domain. Run as root on this server.
-#   deploy/hestia/deploy.sh
+# Deploy (or update) the Laravel control plane into the Hestia web domain from the GitHub repo.
+# Run as root on this server:
+#   deploy/hestia/deploy.sh            # latest commit on main
+#   deploy/hestia/deploy.sh v1.2.0     # a branch, tag or commit
+# Only what is pushed to GitHub is deployed; local, uncommitted changes are never used.
 set -euo pipefail
 USER_NAME=${ASHLAB_HESTIA_USER:-ashlabtech}
 DOMAIN=${ASHLAB_DOMAIN:-vpn.ashlabtech.ng}
-ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+REPO=${ASHLAB_REPO:-https://github.com/saidabdul80/vpn.git}
+REF=${1:-${ASHLAB_REF:-main}}
+ROOT=${ASHLAB_CHECKOUT:-/opt/ashlab-vpn/src}
 SRC=$ROOT/backend
 DEST=/home/$USER_NAME/web/$DOMAIN/public_html
 as_user() { runuser -u "$USER_NAME" -- bash -c "cd '$DEST' && $*"; }
 
 [[ -d $DEST ]] || { echo "web domain not set up; run setup.sh first" >&2; exit 1; }
 [[ -f $DEST/.env ]] || { echo "$DEST/.env missing; run setup.sh first" >&2; exit 1; }
+
+echo "==> Fetching $REF from $REPO"
+if [[ ! -d $ROOT/.git ]]; then
+  install -d -m 755 "$(dirname "$ROOT")"
+  git clone --quiet "$REPO" "$ROOT"
+fi
+git -C "$ROOT" remote set-url origin "$REPO"
+git -C "$ROOT" fetch --quiet --prune --tags origin
+# A branch name deploys its latest pushed commit; a tag or commit deploys exactly that.
+if git -C "$ROOT" rev-parse --verify --quiet "origin/$REF^{commit}" >/dev/null; then TARGET="origin/$REF"; else TARGET="$REF"; fi
+git -C "$ROOT" -c advice.detachedHead=false checkout --quiet --force --detach "$TARGET"
+git -C "$ROOT" clean -fdq -e node_modules -e vendor
+COMMIT=$(git -C "$ROOT" rev-parse --short HEAD)
+echo "    $(git -C "$ROOT" log -1 --format='%h %s (%cr)')"
 
 echo "==> Building dashboard assets"
 ( cd "$SRC" && npm ci --no-audit --no-fund --loglevel=error && npm run build >/dev/null )
@@ -56,4 +75,11 @@ if [[ -n ${ASHLAB_ADMIN_EMAIL:-} ]]; then
 fi
 as_user "php artisan optimize"
 as_user "php artisan up"
-echo "==> Deployed $(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown) to https://$DOMAIN"
+# Threat Protection lists: download and compile (site is already back up), then the daily schedule keeps them fresh.
+as_user "php artisan ashlab:blocklists" || echo "    (blocklist download failed; the 03:30 schedule will retry)"
+echo "$COMMIT" > "$DEST/storage/app/DEPLOYED_COMMIT"; chown "$USER_NAME:$USER_NAME" "$DEST/storage/app/DEPLOYED_COMMIT"
+
+# Reminders for optional features that need settings in .env (values are never printed).
+grep -q '^PAYSTACK_SECRET_KEY=.\+' "$DEST/.env" || echo "note: PAYSTACK_SECRET_KEY is not set: billing stays off until you add it"
+grep -qE '^MAIL_MAILER=(smtp|sendmail|ses|postmark|resend|mailgun)' "$DEST/.env" || echo "note: MAIL_MAILER is not a real mailer: billing, trial and recovery emails will not be delivered"
+echo "==> Deployed $COMMIT to https://$DOMAIN"

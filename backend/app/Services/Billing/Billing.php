@@ -491,11 +491,12 @@ class Billing
         }
     }
 
-    public static function money(int $minor, string $currency): string
+    /** "₦5,000.00"; with $short, whole amounts drop the decimals ("₦5,000") for price tags. */
+    public static function money(int $minor, string $currency, bool $short = false): string
     {
         $sym = ['NGN' => '₦', 'USD' => '$', 'GHS' => 'GH₵', 'ZAR' => 'R', 'KES' => 'KSh'][$currency] ?? $currency.' ';
 
-        return $sym.number_format($minor / 100, 2);
+        return $sym.number_format($minor / 100, $short && $minor % 100 === 0 ? 0 : 2);
     }
 
     private function ensure(bool $ok, string $message): void

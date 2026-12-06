@@ -25,27 +25,28 @@ const fresh = (s) => s.last_heartbeat_at && Date.now() - new Date(s.last_heartbe
     <div class="card overflow-x-auto">
         <table class="min-w-full divide-y divide-slate-200">
             <thead class="bg-slate-50">
-                <tr><th class="th">Server</th><th class="th">Location</th><th class="th">Status</th><th class="th">Heartbeat</th><th class="th">Load</th><th class="th">Agent</th></tr>
+                <tr><th class="th">Server</th><th class="th hidden sm:table-cell">Location</th><th class="th">Status</th><th class="th hidden md:table-cell">Heartbeat</th><th class="th hidden sm:table-cell">Load</th><th class="th hidden lg:table-cell">Agent</th></tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
                 <tr v-for="s in servers" :key="s.id" class="cursor-pointer hover:bg-slate-50" @click="router.visit(`/admin/servers/${s.id}`)">
                     <td class="td">
                         <Link :href="`/admin/servers/${s.id}`" class="font-medium text-slate-900 hover:underline" @click.stop>{{ s.hostname }}</Link>
                         <div class="font-mono text-xs text-slate-500">{{ s.ipv4 || 'no IP yet' }}</div>
+                        <div class="text-xs text-slate-500 sm:hidden">{{ flag(s.country) }} {{ s.city }}</div>
                     </td>
-                    <td class="td">{{ flag(s.country) }} {{ s.city }}<div class="text-xs text-slate-500">{{ s.provider_region || '—' }}</div></td>
+                    <td class="td hidden sm:table-cell">{{ flag(s.country) }} {{ s.city }}<div class="text-xs text-slate-500">{{ s.provider_region || '—' }}</div></td>
                     <td class="td"><StatusBadge :status="s.status" /></td>
-                    <td class="td">
+                    <td class="td hidden md:table-cell">
                         <span :class="['mr-1.5 inline-block h-2 w-2 rounded-full', fresh(s) ? 'bg-emerald-500' : 'bg-slate-300']" aria-hidden="true" />
                         <span :class="fresh(s) ? '' : 'text-slate-500'">{{ s.last_heartbeat_at ? ago(s.last_heartbeat_at) : 'never' }}</span>
                     </td>
-                    <td class="td w-40">
+                    <td class="td hidden sm:table-cell w-40">
                         <div class="flex items-center gap-2">
                             <div class="h-1.5 flex-1 rounded-full bg-slate-100"><div class="h-1.5 rounded-full bg-brand-500" :style="{ width: load(s) + '%' }" /></div>
                             <span class="w-20 text-right text-xs tabular-nums text-slate-600">{{ s.peers_active }} / {{ s.capacity_peers }}</span>
                         </div>
                     </td>
-                    <td class="td font-mono text-xs">{{ s.agent_version || '—' }}</td>
+                    <td class="td hidden lg:table-cell font-mono text-xs">{{ s.agent_version || '—' }}</td>
                 </tr>
                 <tr v-if="!servers.length"><td colspan="6" class="td py-10 text-center text-slate-500">No servers{{ filters.status ? ` with status “${filters.status}”` : '' }}.</td></tr>
             </tbody>

@@ -33,18 +33,18 @@ const revoke = () => router.delete(`/admin/devices/${removing.value.public_id}`,
 
     <div class="card overflow-x-auto">
         <table class="min-w-full divide-y divide-slate-200">
-            <thead class="bg-slate-50"><tr><th class="th">Device</th><th class="th">Platform</th><th class="th">Access code</th><th class="th">Connected</th><th class="th">Last seen</th><th class="th">Added</th><th class="th"><span class="sr-only">Actions</span></th></tr></thead>
+            <thead class="bg-slate-50"><tr><th class="th">Device</th><th class="th hidden md:table-cell">Platform</th><th class="th hidden sm:table-cell">Access code</th><th class="th">Connected</th><th class="th hidden md:table-cell">Last seen</th><th class="th hidden lg:table-cell">Added</th><th class="th"><span class="sr-only">Actions</span></th></tr></thead>
             <tbody class="divide-y divide-slate-100">
                 <tr v-for="d in devices.data" :key="d.public_id">
-                    <td class="td"><div class="font-medium text-slate-900">{{ d.name }}</div><div class="text-xs text-slate-500">{{ d.app_version || '' }}</div></td>
-                    <td class="td">{{ platform(d.platform) }}</td>
-                    <td class="td"><Link v-if="d.access_code" :href="`/admin/codes/${d.access_code.id}`" class="hover:underline">{{ d.access_code.label }}</Link>
+                    <td class="td"><div class="font-medium text-slate-900">{{ d.name }}</div><div class="text-xs text-slate-500">{{ d.app_version || '' }}<span class="sm:hidden">{{ d.access_code ? ` ${d.access_code.label}` : '' }}</span></div></td>
+                    <td class="td hidden md:table-cell">{{ platform(d.platform) }}</td>
+                    <td class="td hidden sm:table-cell"><Link v-if="d.access_code" :href="`/admin/codes/${d.access_code.id}`" class="hover:underline">{{ d.access_code.label }}</Link>
                         <span v-if="d.access_code" class="ml-1 font-mono text-xs text-slate-500">••••{{ d.access_code.code_hint }}</span></td>
                     <td class="td">
                         <span :class="['mr-1.5 inline-block h-2 w-2 rounded-full', d.connections_active ? 'bg-emerald-500' : 'bg-slate-300']" aria-hidden="true" />{{ d.connections_active ? 'Yes' : 'No' }}
                     </td>
-                    <td class="td text-slate-500">{{ ago(d.last_seen_at) }}</td>
-                    <td class="td text-slate-500">{{ date(d.created_at) }}</td>
+                    <td class="td hidden md:table-cell text-slate-500">{{ ago(d.last_seen_at) }}</td>
+                    <td class="td hidden lg:table-cell text-slate-500">{{ date(d.created_at) }}</td>
                     <td class="td text-right"><button v-if="d.status === 'active'" class="text-sm text-red-600 hover:underline" @click="removing = d">Sign out</button></td>
                 </tr>
                 <tr v-if="!devices.data.length"><td colspan="7" class="td py-10 text-center text-slate-500">No devices found.</td></tr>

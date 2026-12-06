@@ -47,17 +47,17 @@ const expired = (c) => c.expires_at && new Date(c.expires_at) < new Date();
     <div class="card overflow-x-auto">
         <table class="min-w-full divide-y divide-slate-200">
             <thead class="bg-slate-50">
-                <tr><th class="th">Label</th><th class="th">Code</th><th class="th">Status</th><th class="th">Devices</th><th class="th">Expires</th><th class="th">Last used</th></tr>
+                <tr><th class="th">Label</th><th class="th hidden sm:table-cell">Code</th><th class="th">Status</th><th class="th">Devices</th><th class="th hidden md:table-cell">Expires</th><th class="th hidden md:table-cell">Last used</th></tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
                 <tr v-for="c in codes.data" :key="c.id" class="cursor-pointer hover:bg-slate-50" @click="router.visit(`/admin/codes/${c.id}`)">
                     <td class="td"><Link :href="`/admin/codes/${c.id}`" class="font-medium text-slate-900 hover:underline" @click.stop>{{ c.label }}</Link>
-                        <div v-if="c.source === 'purchase'" class="text-xs text-slate-500">Purchased</div></td>
-                    <td class="td font-mono text-xs text-slate-500">••••{{ c.code_hint }}</td>
+                        <div class="text-xs text-slate-500"><span class="font-mono sm:hidden">••••{{ c.code_hint }}</span><span v-if="c.source === 'purchase'"><span class="sm:hidden"> · </span>Purchased</span></div></td>
+                    <td class="td hidden sm:table-cell font-mono text-xs text-slate-500">••••{{ c.code_hint }}</td>
                     <td class="td"><StatusBadge :status="c.status" /></td>
                     <td class="td tabular-nums">{{ c.devices_in_use }} / {{ c.device_limit }}</td>
-                    <td class="td" :class="expired(c) ? 'text-red-600' : ''">{{ c.expires_at ? date(c.expires_at) : 'Never' }}</td>
-                    <td class="td text-slate-500">{{ ago(c.last_used_at) }}</td>
+                    <td class="td hidden md:table-cell" :class="expired(c) ? 'text-red-600' : ''">{{ c.expires_at ? date(c.expires_at) : 'Never' }}</td>
+                    <td class="td hidden md:table-cell text-slate-500">{{ ago(c.last_used_at) }}</td>
                 </tr>
                 <tr v-if="!codes.data.length"><td colspan="6" class="td py-10 text-center text-slate-500">No access codes found.</td></tr>
             </tbody>

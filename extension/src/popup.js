@@ -24,9 +24,21 @@ function showError(msg) {
     $('error').hidden = !msg;
 }
 
+let billingChecked = false;
+async function loadBilling() {
+    if (billingChecked) return;
+    billingChecked = true;
+    const b = await send('billing').catch(() => ({ enabled: false }));
+    if (!b.enabled) return;
+    $('pricing-link').href = b.pricingUrl;
+    $('recover-link').href = b.recoverUrl;
+    $('get-code').hidden = false;
+}
+
 function render() {
     if (!st.signedIn) {
         show('signin');
+        loadBilling();
         showError(st.lastError);
         return;
     }
@@ -39,8 +51,9 @@ function render() {
         : c.route ? `${flag(c.route.entry.country)} ${c.route.entry.city} → ${flag(c.route.exit.country)} ${c.route.exit.city}`
         : c.server.dedicatedIp ? `${flag(c.server.country)} Your dedicated IP ${c.server.dedicatedIp}`
         : `${flag(c.server.country)} Browser traffic exits via ${c.server.id}`;
-    $('toggle').textContent = c ? 'Disconnect' : 'Connect';
-    $('toggle').className = c ? 'secondary wide big' : 'primary wide big';
+    $('toggle').setAttribute('aria-label', c ? 'Disconnect' : 'Connect');
+    $('toggle').title = c ? 'Disconnect' : 'Connect';
+    $('status').classList.remove('busy');
     $('blocked').hidden = !st.proxyBlocked;
     showError(st.lastError);
     renderLocations();
@@ -154,7 +167,8 @@ async function saveThreatProtection() {
 
 async function connectTo(args) {
     $('toggle').disabled = true;
-    $('toggle').textContent = 'Connecting…';
+    $('status').classList.add('busy');
+    $('status-title').textContent = 'Connecting…';
     try {
         st = await send('connect', args);
     } catch (e) {
@@ -162,6 +176,7 @@ async function connectTo(args) {
         st.lastError = e.message;
     }
     $('toggle').disabled = false;
+    $('status').classList.remove('busy');
     render();
 }
 

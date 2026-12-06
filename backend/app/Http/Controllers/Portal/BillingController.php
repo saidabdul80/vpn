@@ -195,8 +195,8 @@ class BillingController extends Controller
             'id' => $p->id, 'name' => $p->name, 'description' => $p->description, 'duration_days' => $p->duration_days,
             'device_limit' => $p->device_limit, 'trial_days' => $p->trial_days,
             'features' => collect($p->featureList())->map(fn ($f) => \App\Support\Features::ALL[$f])->values(),
-            'prices' => $p->prices->map(fn (PlanPrice $pr) => ['id' => $pr->id, 'currency' => $pr->currency,
-                'amount' => Billing::money($pr->amount_minor, $pr->currency)])->values(),
+            'prices' => $p->prices->map(fn (PlanPrice $pr) => ['id' => $pr->id, 'currency' => $pr->currency, 'amount_minor' => $pr->amount_minor,
+                'amount' => Billing::money($pr->amount_minor, $pr->currency, true)])->values(),
         ])->values()->all();
     }
 

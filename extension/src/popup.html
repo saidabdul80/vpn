@@ -25,21 +25,22 @@
       <input id="code" class="code-input" autocomplete="off" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" maxlength="40" required>
       <button class="primary wide" id="signin-submit">Sign in</button>
     </form>
+    <p class="get-code" id="get-code" hidden>No code yet? <a id="pricing-link" href="#" target="_blank" rel="noopener">Get one</a> · <a id="recover-link" href="#" target="_blank" rel="noopener">Lost your code?</a></p>
     <p class="fine">Your code isn't stored in the browser. Ashlab keeps no record of the sites you visit.</p>
   </section>
 
   <!-- Connect -->
   <section id="view-main" hidden>
-    <div class="status" id="status">
-      <div class="dot" id="status-dot" aria-hidden="true"></div>
-      <div>
-        <div class="status-title" id="status-title">Not connected</div>
-        <div class="muted small" id="status-sub">Your browser uses your normal connection.</div>
-      </div>
+    <div class="hero" id="status">
+      <button id="toggle" class="power" aria-label="Connect">
+        <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg>
+      </button>
+      <div class="status-title" id="status-title">Not connected</div>
+      <div class="status-sub" id="status-sub">Your browser uses your normal connection.</div>
+      <span class="dot" id="status-dot" hidden></span>
     </div>
-    <button id="toggle" class="primary wide big">Connect</button>
     <div id="blocked" class="banner warn" hidden>Another extension is controlling Chrome's proxy settings. Turn it off to use Ashlab VPN.</div>
-    <p class="scope">Protects Chrome only. Other apps use your normal connection — use the Ashlab app to protect your whole device.</p>
+    <p class="scope">Protects Chrome only. Other apps on this computer use your normal connection.</p>
 
     <h2>Location</h2>
     <input id="search" type="search" placeholder="Search countries or cities" aria-label="Search locations">
@@ -57,7 +58,7 @@
     <button id="back" class="link">← Back</button>
     <h1>Settings</h1>
     <fieldset id="tp" class="tp" hidden>
-      <legend><strong>Threat Protection</strong></legend>
+      <div class="tp-title"><strong>Threat Protection</strong></div>
       <p class="muted small">Blocks known dangerous and unwanted sites while connected. Applies to all your devices.</p>
       <div id="tp-options"></div>
       <div id="tp-status" class="small muted" role="status"></div>

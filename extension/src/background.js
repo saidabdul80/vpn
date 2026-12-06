@@ -256,6 +256,17 @@ const handlers = {
         const [settings, routes] = await Promise.all([call('GET', 'settings'), call('GET', 'double-vpn-routes')]);
         return { settings, routes: routes.data };
     },
+    // Public: is buying a code possible? The sign-in screen shows a "Get a code" link only then.
+    async billing() {
+        try {
+            const r = await fetch(`${API_BASE}/api/v1/billing/config`, { headers: { Accept: 'application/json' } });
+            const c = r.ok ? await r.json() : {};
+            const url = typeof c.pricing_url === 'string' && new URL(c.pricing_url).origin === new URL(API_BASE).origin ? c.pricing_url : null;
+            return { enabled: !!c.enabled && !!url, pricingUrl: url, recoverUrl: `${API_BASE}/billing/recover` };
+        } catch {
+            return { enabled: false };
+        }
+    },
     async setThreatProtection({ categories }) {
         const settings = await call('PATCH', 'settings', { threat_protection: Array.isArray(categories) ? categories : [] });
         // The API revoked the old tokens; fetch one with the new categories so the next proxy challenge uses it.

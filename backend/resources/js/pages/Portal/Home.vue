@@ -1,8 +1,8 @@
 <script setup>
+import { computed } from 'vue';
 import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import { flag } from '../../lib/format';
 
-defineProps({ locations: { type: Array, default: () => [] } });
 
 const form = useForm({ code: '' });
 const billing = usePage().props.billing_enabled;
@@ -11,7 +11,12 @@ const format = (e) => {
     form.code = raw.match(/.{1,5}/g)?.join('-') || '';
 };
 const submit = () => form.post('/login', { onError: () => form.reset() });
-const focusSignIn = () => document.getElementById('code')?.focus();
+const focusSignIn = () => { document.getElementById('sign-in')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); document.getElementById('code')?.focus({ preventScroll: true }); };
+const props = defineProps({ locations: { type: Array, default: () => [] } });
+const preview = computed(() => {
+    const l = props.locations[0];
+    return l ? `${flag(l.code)} ${l.cities[0]}, ${l.name} · your IP is hidden` : 'Your IP is hidden from the sites you visit';
+});
 
 const features = [
     { t: 'Hide your IP address', d: 'Sites see the address of an Ashlab server, not your home or office connection.', i: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z' },
@@ -41,35 +46,53 @@ const faqs = [
     <Head title="Private browsing for Chrome" />
 
     <!-- Hero + sign-in -->
-    <section class="grid items-center gap-10 lg:grid-cols-2 lg:gap-16">
-        <div>
-            <p class="text-sm font-semibold tracking-wide text-brand-600 uppercase">Ashlab VPN for Chrome</p>
-            <h1 class="mt-3 text-4xl font-semibold tracking-tight text-slate-900 sm:text-5xl">Browse privately, from any network.</h1>
-            <p class="mt-5 text-lg text-slate-600">Ashlab VPN sends your browser's traffic through our own servers, hides your IP address from the sites you visit, and keeps no record of what you do.</p>
-            <div class="mt-7 flex flex-wrap gap-3">
-                <button class="btn-primary px-5 py-2.5 text-base" @click="focusSignIn">Sign in with your code</button>
-                <a href="#how" class="btn-secondary px-5 py-2.5 text-base">How it works</a>
-            </div>
-            <p v-if="locations.length" class="mt-6 text-sm text-slate-500">
-                Servers in {{ locations.length }} {{ locations.length === 1 ? 'country' : 'countries' }}:
-                <span class="whitespace-nowrap">{{ locations.slice(0, 6).map((l) => `${flag(l.code)} ${l.name}`).join(' · ') }}</span>
-            </p>
-        </div>
-
-        <div id="sign-in" class="card p-6 sm:p-8">
-            <h2 class="text-xl font-semibold">Sign in</h2>
-            <p class="mt-1 text-sm text-slate-500">Use the access code you were given. Signing in here doesn't use one of your device slots.</p>
-            <form class="mt-6 space-y-4" @submit.prevent="submit">
-                <div>
-                    <label class="label" for="code">Access code</label>
-                    <input id="code" :value="form.code" class="input text-center font-mono tracking-wider uppercase" autocomplete="off" spellcheck="false"
-                        placeholder="XXXXX-XXXXX-XXXXX-XXXXX" required @input="format">
-                    <p v-if="form.errors.code" class="field-error">{{ form.errors.code }}</p>
+    <section class="relative -mx-4 overflow-hidden px-4 py-10 sm:-mx-6 sm:rounded-3xl sm:px-10 sm:py-14 lg:px-14"
+        style="background: radial-gradient(120% 120% at 0% 0%, #1f57cf 0%, #0f172a 55%, #0b1120 100%)">
+        <div class="pointer-events-none absolute -top-24 -right-24 h-72 w-72 rounded-full bg-brand-500/30 blur-3xl" aria-hidden="true" />
+        <div class="relative grid items-center gap-10 lg:grid-cols-2 lg:gap-14">
+            <div class="text-white">
+                <p class="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold tracking-wide text-brand-100 uppercase ring-1 ring-white/15">
+                    <span class="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" /> Ashlab VPN for Chrome
+                </p>
+                <h1 class="mt-5 text-4xl font-semibold tracking-tight sm:text-5xl">Browse privately, from any network.</h1>
+                <p class="mt-5 text-lg text-slate-300">Your browser's traffic goes through our own servers. Sites see our address, not yours, and we keep no record of what you do.</p>
+                <div class="mt-7 flex flex-wrap gap-3">
+                    <button class="btn bg-white px-5 py-2.5 text-base text-slate-900 hover:bg-brand-50" @click="focusSignIn">Sign in with your code</button>
+                    <Link v-if="billing" href="/pricing" class="btn px-5 py-2.5 text-base text-white ring-1 ring-white/30 hover:bg-white/10">See plans</Link>
+                    <a v-else href="#how" class="btn px-5 py-2.5 text-base text-white ring-1 ring-white/30 hover:bg-white/10">How it works</a>
                 </div>
-                <button class="btn-primary w-full py-2.5" :disabled="form.processing">Sign in</button>
-            </form>
-            <p v-if="billing" class="mt-6 text-xs text-slate-500">Don't have a code? <Link href="/pricing" class="text-brand-600 hover:underline">Buy a plan</Link> · <Link href="/billing/recover" class="text-brand-600 hover:underline">Lost your code?</Link></p>
-            <p v-else class="mt-6 text-xs text-slate-500">Don't have a code? Ask your Ashlab administrator.</p>
+                <ul class="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-slate-300">
+                    <li class="flex items-center gap-2"><svg class="h-4 w-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M5 12l5 5L20 7" /></svg>No activity logs</li>
+                    <li class="flex items-center gap-2"><svg class="h-4 w-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M5 12l5 5L20 7" /></svg>Leak protection</li>
+                    <li v-if="locations.length" class="flex items-center gap-2"><svg class="h-4 w-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M5 12l5 5L20 7" /></svg>Servers in {{ locations.length }} {{ locations.length === 1 ? 'country' : 'countries' }}</li>
+                </ul>
+            </div>
+
+            <div id="sign-in" class="rounded-2xl bg-white p-6 shadow-2xl shadow-black/30 sm:p-8">
+                <div class="mb-6 flex items-center gap-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200" aria-hidden="true">
+                    <span class="relative flex h-10 w-10 items-center justify-center rounded-full bg-emerald-100">
+                        <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300 opacity-40" />
+                        <svg class="relative h-5 w-5 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z" /><path d="M9 12l2 2 4-4" /></svg>
+                    </span>
+                    <div class="min-w-0 text-sm">
+                        <div class="font-semibold text-slate-900">Protected</div>
+                        <div class="truncate text-slate-500">{{ preview }}</div>
+                    </div>
+                </div>
+                <h2 class="text-xl font-semibold">Sign in</h2>
+                <p class="mt-1 text-sm text-slate-500">Use your access code. Signing in here doesn't use one of your device slots.</p>
+                <form class="mt-5 space-y-4" @submit.prevent="submit">
+                    <div>
+                        <label class="label" for="code">Access code</label>
+                        <input id="code" :value="form.code" class="input py-2.5 text-center font-mono tracking-wider uppercase" autocomplete="off" spellcheck="false"
+                            placeholder="XXXXX-XXXXX-XXXXX-XXXXX" required @input="format">
+                        <p v-if="form.errors.code" class="field-error">{{ form.errors.code }}</p>
+                    </div>
+                    <button class="btn-primary w-full py-2.5 text-base" :disabled="form.processing">{{ form.processing ? 'Signing in…' : 'Sign in' }}</button>
+                </form>
+                <p v-if="billing" class="mt-5 text-sm text-slate-500">No code yet? <Link href="/pricing" class="font-medium text-brand-600 hover:underline">Buy a plan</Link> · <Link href="/billing/recover" class="text-brand-600 hover:underline">Lost your code?</Link></p>
+                <p v-else class="mt-5 text-sm text-slate-500">No code yet? Ask your Ashlab administrator.</p>
+            </div>
         </div>
     </section>
 
@@ -77,9 +100,9 @@ const faqs = [
     <section class="mt-20" aria-labelledby="features-title">
         <h2 id="features-title" class="text-2xl font-semibold tracking-tight">What you get</h2>
         <div class="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            <div v-for="f in features" :key="f.t" class="card p-5">
-                <svg class="h-6 w-6 text-brand-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="f.i" /></svg>
-                <h3 class="mt-3 font-semibold text-slate-900">{{ f.t }}</h3>
+            <div v-for="f in features" :key="f.t" class="card p-5 transition hover:-translate-y-0.5 hover:shadow-md">
+                <span class="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-50 ring-1 ring-brand-100"><svg class="h-5 w-5 text-brand-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="f.i" /></svg></span>
+                <h3 class="mt-4 font-semibold text-slate-900">{{ f.t }}</h3>
                 <p class="mt-1 text-sm text-slate-600">{{ f.d }}</p>
             </div>
         </div>
@@ -124,9 +147,12 @@ const faqs = [
         </div>
     </section>
 
-    <section class="mt-20 rounded-2xl bg-ink px-6 py-10 text-center text-white sm:px-10">
+    <section class="mt-20 rounded-3xl px-6 py-12 text-center text-white sm:px-10" style="background: radial-gradient(120% 140% at 100% 0%, #1f57cf 0%, #0f172a 60%)">
         <h2 class="text-2xl font-semibold">Ready to browse privately?</h2>
-        <p class="mt-2 text-slate-300">Sign in with your access code to get the extension.</p>
-        <a href="#sign-in" class="btn-primary mt-6 px-6 py-2.5 text-base" @click="focusSignIn">Sign in</a>
+        <p class="mt-2 text-slate-300">{{ billing ? 'Buy a plan in a minute with Paystack, or sign in with your access code.' : 'Sign in with your access code to get the extension.' }}</p>
+        <div class="mt-6 flex flex-wrap justify-center gap-3">
+            <a href="#sign-in" class="btn bg-white px-6 py-2.5 text-base text-slate-900 hover:bg-brand-50" @click.prevent="focusSignIn">Sign in</a>
+            <Link v-if="billing" href="/pricing" class="btn px-6 py-2.5 text-base text-white ring-1 ring-white/30 hover:bg-white/10">See plans</Link>
+        </div>
     </section>
 </template>

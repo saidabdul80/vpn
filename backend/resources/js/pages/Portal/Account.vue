@@ -146,9 +146,9 @@ const slotsFree = computed(() => props.access.device_limit - props.devices.lengt
                     <a v-if="extension.download" href="/account/extension/download" class="btn-primary py-2.5">Download for Chrome{{ extension.version ? ` (v${extension.version})` : '' }}</a>
                     <p v-else class="text-sm text-amber-700">The download isn't available yet. Please check back soon.</p>
                     <ol class="mt-5 list-decimal space-y-2 pl-5 text-sm text-slate-700">
-                        <li>Download the file and unzip it (it creates a folder).</li>
+                        <li>Download the file, then <strong>extract it</strong>: on Windows right-click it → <strong>Extract All</strong>; on Mac double-click it. This creates an <code class="rounded bg-slate-100 px-1 font-mono text-xs">ashlab-vpn-chrome</code> folder. Chrome can't load the .zip file itself.</li>
                         <li>In Chrome, open <code class="rounded bg-slate-100 px-1 font-mono text-xs">chrome://extensions</code> and switch on <strong>Developer mode</strong> (top right).</li>
-                        <li>Click <strong>Load unpacked</strong> and choose the unzipped folder.</li>
+                        <li>Click <strong>Load unpacked</strong>, select the <code class="rounded bg-slate-100 px-1 font-mono text-xs">ashlab-vpn-chrome</code> folder (the one containing <code class="rounded bg-slate-100 px-1 font-mono text-xs">manifest.json</code>) and click <strong>Select Folder</strong>. Keep the folder: Chrome runs the extension from it.</li>
                         <li>Come back here and <button class="text-brand-600 underline" @click="reloadPage">reload this page</button>.</li>
                     </ol>
                     <p class="mt-4 text-xs text-slate-500">Chrome only allows one-click installs from the Chrome Web Store. Until Ashlab VPN is listed there, it's installed this way.</p>

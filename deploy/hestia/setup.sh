@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # One-time setup of the Ashlab control plane on this HestiaCP server. Run as root. Safe to re-run.
 #   deploy/hestia/setup.sh
-# Creates the web domain + Let's Encrypt certificate, points the docroot at Laravel's public/,
+# Creates the web domain + Let's Encrypt certificate, clones the repo into public_html (git),
+# points the docroot at backend/public,
 # writes the production .env (secrets generated here, never printed), creates the agent CA,
 # installs the nginx mTLS include, and adds the scheduler cron job.
 set -euo pipefail
@@ -11,7 +12,8 @@ DB_ENV=${ASHLAB_DB_ENV:?path to an env file holding DB_DATABASE, DB_USERNAME, DB
 H=/usr/local/hestia/bin
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 WEB=/home/$USER_NAME/web/$DOMAIN
-DEST=$WEB/public_html
+REPO=${ASHLAB_REPO:-https://github.com/saidabdul80/vpn.git}
+DEST=$WEB/public_html/backend   # Laravel, inside the git clone
 CONF=/home/$USER_NAME/conf/web/$DOMAIN
 rnd() { head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c "${1:-40}"; }
 
@@ -24,17 +26,17 @@ if [[ ! -f $CONF/ssl/$DOMAIN.pem ]]; then
   $H/v-add-letsencrypt-domain "$USER_NAME" "$DOMAIN" || echo "WARN: Let's Encrypt failed; check DNS for $DOMAIN"
 fi
 
-echo "==> Code"
-mkdir -p "$DEST"
-rm -f "$DEST/index.html" "$DEST/robots.txt"   # Hestia placeholder files
-rsync -a --exclude '.env' --exclude '.env.*' --exclude 'vendor/' --exclude 'tests/' --exclude 'storage/logs/*.log' --exclude 'storage/app/private/*' --exclude 'storage/framework/*/*' "$ROOT/backend/" "$DEST/"
-chown -R "$USER_NAME:$USER_NAME" "$DEST"
-# Serve public/, but let PHP read all of public_html (Laravel lives above public/) — the "yes" argument.
-grep -q "CUSTOM_PHPROOT='/home/$USER_NAME/web/$DOMAIN/public_html/'" /usr/local/hestia/data/users/$USER_NAME/web.conf \
-  || $H/v-change-web-domain-docroot "$USER_NAME" "$DOMAIN" "$DOMAIN" public yes
+echo "==> Code (git clone)"
+if [[ ! -d $WEB/public_html/.git && ! -f $WEB/public_html/.env ]]; then
+  rm -f "$WEB/public_html/index.html" "$WEB/public_html/robots.txt"   # Hestia placeholder files
+  rmdir "$WEB/public_html" 2>/dev/null || { echo "$WEB/public_html is not empty; move its files away first" >&2; exit 1; }
+  runuser -u "$USER_NAME" -- git clone --quiet "$REPO" "$WEB/public_html"
+fi
+# An older install (a copy of backend/ with .env in public_html) is converted by deploy.sh.
+[[ -d $WEB/public_html/.git ]] && $H/v-change-web-domain-docroot "$USER_NAME" "$DOMAIN" "$DOMAIN" backend/public yes
 
 echo "==> Environment"
-if [[ ! -f $DEST/.env ]]; then
+if [[ ! -f $DEST/.env && ! -f $WEB/public_html/.env ]]; then
   # shellcheck disable=SC1090
   set -a; . "$DB_ENV"; set +a
   PROXY_SECRET=$(rnd 48)
@@ -76,10 +78,11 @@ ENV
   chown "$USER_NAME:$USER_NAME" "$DEST/.env"; chmod 600 "$DEST/.env"
   runuser -u "$USER_NAME" -- bash -c "cd '$DEST' && php artisan key:generate --force --quiet"
 fi
-PROXY_SECRET=$(sed -n 's/^ASHLAB_AGENT_PROXY_SECRET=//p' "$DEST/.env")
 
 echo "==> Deploy"
 "$ROOT/deploy/hestia/deploy.sh"
+
+PROXY_SECRET=$(sed -n 's/^ASHLAB_AGENT_PROXY_SECRET=//p' "$DEST/.env")
 
 echo "==> Agent CA"
 CA=$DEST/storage/app/private/agent-ca/ca.pem

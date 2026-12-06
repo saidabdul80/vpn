@@ -15,7 +15,7 @@ with native apps and a Chrome extension. Architecture and decisions: [docs/archi
 | 7 Privacy features (reduced) | Threat Protection, Dedicated IP, Double VPN (proxy chaining), proxy on tcp/443. Built and tested (lab + extension e2e). OpenVPN and mesh deferred |
 | 8 Billing (optional, Paystack only) | Plans, checkout, auto-renewal, trials, code recovery, invoices, admin billing page. Built and tested with a faked Paystack API; off until switched on in Access & billing |
 
-Deploy: `sudo deploy/hestia/deploy.sh [branch|tag|commit]` deploys what is pushed to GitHub (default `main`), never this working copy.
+Deploy: `sudo deploy/hestia/deploy.sh [branch|tag|commit]`. On the server, `public_html` is a git clone of this repo (web root `backend/public`); deploys fetch what is pushed to GitHub (default `main`) and check it out in place.
 
 ## Repository
 

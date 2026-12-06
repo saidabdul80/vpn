@@ -175,7 +175,18 @@ async function updateBadge() {
     await chrome.action.setTitle({ title: on ? `Ashlab VPN — connected to ${connection.server.city}` : 'Ashlab VPN — not connected' });
 }
 
+/**
+ * Errors about one destination (the server refused or could not reach that site: blocked by
+ * Threat Protection, site down, IPv6-only) leave every other site working, so they are not
+ * shown as a connection problem. Chrome reports them as fatal too, hence the explicit list.
+ */
+const SITE_ERRORS = new Set(['net::ERR_TUNNEL_CONNECTION_FAILED', 'net::ERR_ABORTED']);
+
 chrome.proxy.onProxyError.addListener(async (e) => {
+    if (SITE_ERRORS.has(e.error)) {
+        console.debug('site not reachable through the VPN', e.details);
+        return;
+    }
     const { connection } = await local.get('connection');
     if (connection && e.fatal !== false) await setError(`Proxy error: ${e.error}`);
 });

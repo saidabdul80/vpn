@@ -80,6 +80,9 @@ table inet ashlab {
 
 	chain output {
 		type filter hook output priority filter; policy accept;
+		# Replies on connections that were allowed in (e.g. the agent reading the proxy's
+		# 127.0.0.1 admin port) must not hit the destination blocks below.
+		ct state established,related accept
 {% if ashlab_proxy_user %}
 		# Defence in depth for the proxy gateway (it also enforces this itself).
 		meta skuid "{{ ashlab_proxy_user }}" ip daddr { 127.0.0.1, 127.0.0.53 } meta l4proto { udp, tcp } th dport 53 accept

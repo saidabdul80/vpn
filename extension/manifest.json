@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Ashlab VPN",
   "short_name": "Ashlab VPN",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Route Chrome's traffic through Ashlab VPN servers. Protects browser traffic only.",
   "minimum_chrome_version": "120",
   "icons": {

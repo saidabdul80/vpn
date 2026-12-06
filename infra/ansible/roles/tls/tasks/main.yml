@@ -20,6 +20,12 @@
         name: certbot
         state: present
 
+    - name: Renewal hook directory (certbot creates it only on first issuance)
+      ansible.builtin.file:
+        path: /etc/letsencrypt/renewal-hooks/deploy
+        state: directory
+        mode: "0755"
+
     - name: Install deploy hook (copies certs readable by the proxy user)
       ansible.builtin.copy:
         dest: /etc/letsencrypt/renewal-hooks/deploy/ashlab.sh

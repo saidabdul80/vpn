@@ -9,7 +9,9 @@ TF=${TERRAFORM:-$(command -v terraform || echo "$ROOT/.tools/terraform")}
 for v in ASHLAB_KEY_PAIR; do
   [[ -n ${!v:-} ]] || { echo "missing env $v" >&2; exit 1; }
 done
-read -r -p "Type the node name to confirm destroying $NAME: " c
+# Non-interactive runs (dashboard) set ASHLAB_CONFIRM to the node name.
+c=${ASHLAB_CONFIRM:-}
+[[ -n $c ]] || read -r -p "Type the node name to confirm destroying $NAME: " c
 [[ $c == "$NAME" ]] || { echo "aborted"; exit 1; }
 cd "$ROOT/infra/terraform/node"
 STATE_DIR=${ASHLAB_TF_STATE_DIR:-/root/.ashlab/terraform-state}; mkdir -p "$STATE_DIR"; chmod 700 "$STATE_DIR"

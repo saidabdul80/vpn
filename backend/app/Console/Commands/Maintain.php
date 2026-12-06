@@ -31,6 +31,7 @@ class Maintain extends Command
         DB::table('proxy_tokens')->where('expires_at', '<', now()->subHours(2))->delete();
         DB::table('refresh_tokens')->where('expires_at', '<', now())->delete();
         DB::table('server_enrollment_tokens')->where('expires_at', '<', now()->subDay())->delete();
+        DB::table('device_link_tokens')->where('expires_at', '<', now()->subHour())->delete();
         DB::table('server_metrics')->where('recorded_at', '<', now()->subHours(48))->delete();
         DB::table('usage_daily')->where('date', '<', now()->subDays(90)->toDateString())->delete();
         DB::table('personal_access_tokens')->where('expires_at', '<', now())->delete();

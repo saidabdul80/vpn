@@ -4,12 +4,11 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\City;
-use App\Models\Connection;
 use App\Models\Country;
 use App\Models\Server;
 use App\Models\ServerEnrollmentToken;
 use App\Services\Audit;
-use App\Services\ServerRevisions;
+use App\Services\ServerLifecycle;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -17,18 +16,18 @@ use Illuminate\Support\Str;
 
 class ServerController extends Controller
 {
-    public function __construct(private ServerRevisions $revisions) {}
+    public function __construct(private ServerLifecycle $lifecycle) {}
 
     public function index(): JsonResponse
     {
-        $servers = Server::with('city')->orderBy('hostname')->get()->map(fn (Server $s) => $this->json($s));
+        $servers = Server::with('city')->orderBy('hostname')->get()->map(fn (Server $s) => self::present($s));
 
         return response()->json(['data' => $servers]);
     }
 
     public function show(Server $server): JsonResponse
     {
-        return response()->json($this->json($server->load('city')));
+        return response()->json(self::present($server->load('city')));
     }
 
     /** Register a server record; Terraform/Ansible create the machine and enroll it with the token. */
@@ -42,13 +41,15 @@ class ServerController extends Controller
             'lat' => ['nullable', 'numeric'],
             'lng' => ['nullable', 'numeric'],
             'provider_region' => ['nullable', 'string', 'max:32'],
+            'provider_zone' => ['nullable', 'string', 'max:32'],
+            'bundle_id' => ['nullable', 'string', 'max:32'],
             'ipv4' => ['nullable', 'ipv4'],
             'capacity_peers' => ['nullable', 'integer', 'min:1', 'max:60000'],
         ]);
         [$server, $token] = self::createServer($data);
         Audit::log($request->user(), 'server.created', $server);
 
-        return response()->json(['server' => $this->json($server), 'enrollment_token' => $token,
+        return response()->json(['server' => self::present($server), 'enrollment_token' => $token,
             'note' => 'One-time enrollment token, valid for '.config('ashlab.agent.enroll_token_ttl_minutes').' minutes.'], 201);
     }
 
@@ -62,31 +63,14 @@ class ServerController extends Controller
 
     public function action(Request $request, Server $server, string $action): JsonResponse
     {
-        $map = ['verify' => 'active', 'enable' => 'active', 'maintenance' => 'maintenance', 'disable' => 'disabled', 'decommission' => 'decommissioned'];
-        abort_unless(isset($map[$action]), 404);
-        abort_if($server->status === 'decommissioned', 409, 'Server is decommissioned.');
+        abort_unless(in_array($action, ServerLifecycle::ACTIONS, true), 404);
 
-        if (in_array($action, ['verify', 'enable'], true)) {
-            $fresh = $server->last_heartbeat_at && $server->last_heartbeat_at->gt(now()->subSeconds(config('ashlab.agent.heartbeat_stale_seconds')));
-            if (! $server->wg_public_key || ! $fresh || $server->applied_revision < $server->desired_revision) {
-                return response()->json(['message' => 'Server must be enrolled, sending heartbeats and up to date before it can go live.'], 409);
-            }
-        }
-        DB::transaction(function () use ($server, $action, $map) {
-            $server->forceFill(['status' => $map[$action]] + ($action === 'verify' ? ['verified_at' => now()] : []))->save();
-            if (in_array($action, ['disable', 'decommission', 'maintenance'], true)) {
-                // Move clients off: closing connections removes peers; apps reconnect elsewhere.
-                Connection::where('server_id', $server->id)->where('status', 'active')
-                    ->update(['status' => 'closed', 'closed_at' => now(), 'active_ip_key' => null]);
-            }
-            if ($action === 'decommission') {
-                $server->forceFill(['agent_cert_fingerprint' => null])->save();
-            }
-        });
-        $this->revisions->bump($server);
-        Audit::log($request->user(), 'server.'.$action, $server);
+        return response()->json(self::present($this->lifecycle->apply($server, $action, $request->user())));
+    }
 
-        return response()->json($this->json($server->fresh('city')));
+    public function checks(Server $server): JsonResponse
+    {
+        return response()->json(['data' => $this->lifecycle->checks($server)]);
     }
 
     public function metrics(Request $request, Server $server): JsonResponse
@@ -107,7 +91,8 @@ class ServerController extends Controller
                 ['lat' => $data['lat'] ?? null, 'lng' => $data['lng'] ?? null]);
             $server = Server::create([
                 'hostname' => $data['hostname'], 'city_id' => $city->id, 'provider' => 'lightsail',
-                'provider_region' => $data['provider_region'] ?? null, 'ipv4' => $data['ipv4'] ?? null,
+                'provider_region' => $data['provider_region'] ?? null, 'provider_zone' => $data['provider_zone'] ?? null,
+                'bundle_id' => $data['bundle_id'] ?? null, 'ipv4' => $data['ipv4'] ?? null,
                 'capacity_peers' => $data['capacity_peers'] ?? 500, 'status' => 'provisioning',
             ]);
 
@@ -125,7 +110,7 @@ class ServerController extends Controller
         return $plain;
     }
 
-    private function json(Server $s): array
+    public static function present(Server $s): array
     {
         return [
             'id' => $s->id, 'hostname' => $s->hostname, 'fqdn' => $s->fqdn(), 'status' => $s->status,
@@ -135,6 +120,9 @@ class ServerController extends Controller
             'desired_revision' => $s->desired_revision, 'applied_revision' => $s->applied_revision,
             'peers_active' => $s->peers_active, 'capacity_peers' => $s->capacity_peers,
             'health' => $s->last_health, 'agent_cert_expires_at' => $s->agent_cert_expires_at,
+            'provider_region' => $s->provider_region, 'provider_zone' => $s->provider_zone, 'bundle_id' => $s->bundle_id,
+            'lat' => $s->city?->lat !== null ? (float) $s->city->lat : null, 'lng' => $s->city?->lng !== null ? (float) $s->city->lng : null,
+            'proxy_enabled' => $s->proxy_enabled, 'proxy_port' => $s->proxy_port, 'wg_port' => $s->wg_port,
         ];
     }
 }

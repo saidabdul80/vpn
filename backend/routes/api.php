@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Route;
 */
 Route::prefix('v1')->group(function () {
     Route::post('auth/code', [AuthController::class, 'code']);
+    Route::post('auth/link', [AuthController::class, 'link'])->middleware('throttle:10,1');
     Route::post('auth/refresh', [AuthController::class, 'refresh'])->middleware('throttle:30,1');
     Route::get('ip', [AccountController::class, 'ip'])->middleware('throttle:60,1');
 
@@ -53,7 +54,7 @@ Route::prefix('agent/v1')->group(function () {
 /*
 | Admin API — /api/admin/v1 (dashboard in Phase 4 uses it)
 */
-Route::prefix('admin/v1')->group(function () {
+Route::prefix('admin/v1')->middleware('admin.ip')->group(function () {
     Route::post('auth/login', [AdminAuth::class, 'login'])->middleware('throttle:20,1');
 
     Route::middleware(['auth:sanctum', 'admin'])->group(function () {
@@ -66,6 +67,7 @@ Route::prefix('admin/v1')->group(function () {
         Route::get('overview', [OverviewController::class, 'overview'])->middleware('permission:stats.view,sanctum');
         Route::get('audit-logs', [OverviewController::class, 'auditLogs'])->middleware('permission:audit.view,sanctum');
         Route::get('security-events', [OverviewController::class, 'securityEvents'])->middleware('permission:audit.view,sanctum');
+        Route::post('security-events/{securityEvent}/resolve', [OverviewController::class, 'resolveSecurityEvent'])->middleware('permission:audit.view,sanctum');
 
         Route::middleware('permission:codes.manage,sanctum')->group(function () {
             Route::get('access-codes', [AccessCodeController::class, 'index']);
@@ -82,6 +84,7 @@ Route::prefix('admin/v1')->group(function () {
             Route::post('servers', [ServerController::class, 'store']);
             Route::get('servers/{server}', [ServerController::class, 'show']);
             Route::get('servers/{server}/metrics', [ServerController::class, 'metrics']);
+            Route::get('servers/{server}/checks', [ServerController::class, 'checks']);
             Route::post('servers/{server}/enrollment-token', [ServerController::class, 'enrollmentToken']);
             Route::post('servers/{server}/{action}', [ServerController::class, 'action']);
         });

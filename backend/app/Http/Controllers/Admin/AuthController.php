@@ -4,13 +4,12 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\AdminUser;
+use App\Services\AdminMfa;
 use App\Services\Audit;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
-use Illuminate\Support\Str;
-use PragmaRX\Google2FA\Google2FA;
 
 /**
  * Admin login: password + TOTP (or a one-time recovery code). An admin without
@@ -18,7 +17,7 @@ use PragmaRX\Google2FA\Google2FA;
  */
 class AuthController extends Controller
 {
-    public function __construct(private Google2FA $totp) {}
+    public function __construct(private AdminMfa $mfa) {}
 
     public function login(Request $request): JsonResponse
     {
@@ -43,7 +42,7 @@ class AuthController extends Controller
 
             return response()->json(['mfa_setup_required' => true, 'access_token' => $token]);
         }
-        if (empty($data['otp']) || ! $this->checkSecondFactor($admin, $data['otp'])) {
+        if (empty($data['otp']) || ! $this->mfa->check($admin, $data['otp'])) {
             RateLimiter::hit($key, 900);
 
             return response()->json(['message' => 'Invalid credentials.', 'mfa_required' => true], 401);
@@ -74,13 +73,8 @@ class AuthController extends Controller
         if ($admin->hasMfa()) {
             return response()->json(['message' => 'MFA is already enabled.'], 409);
         }
-        $secret = $this->totp->generateSecretKey(32);
-        $admin->forceFill(['mfa_secret' => $secret, 'mfa_confirmed_at' => null])->save();
 
-        return response()->json([
-            'secret' => $secret,
-            'otpauth_uri' => $this->totp->getQRCodeUrl('Ashlab VPN Admin', $admin->email, $secret),
-        ]);
+        return response()->json($this->mfa->begin($admin));
     }
 
     /** Step 2: confirm with a current code; returns recovery codes once. Log in again afterwards. */
@@ -88,45 +82,11 @@ class AuthController extends Controller
     {
         $admin = $request->user();
         $data = $request->validate(['otp' => ['required', 'digits:6']]);
-        if ($admin->hasMfa() || ! $admin->mfa_secret || ! $this->totp->verifyKey($admin->mfa_secret, $data['otp'], 1)) {
+        $codes = $this->mfa->confirm($admin, $data['otp']);
+        if ($codes === null) {
             return response()->json(['message' => 'Invalid code.'], 422);
         }
-        $codes = collect(range(1, 8))->map(fn () => Str::upper(Str::random(5).'-'.Str::random(5)));
-        $admin->forceFill([
-            'mfa_confirmed_at' => now(),
-            'mfa_recovery_codes' => $codes->map(fn ($c) => Hash::make($c))->all(),
-        ])->save();
-        $admin->tokens()->delete();
-        Audit::log($admin, 'admin.mfa_enabled');
 
         return response()->json(['recovery_codes' => $codes, 'message' => 'MFA enabled. Log in again with your code.']);
-    }
-
-    private function checkSecondFactor(AdminUser $admin, string $otp): bool
-    {
-        if (preg_match('/^\d{6}$/', $otp)) {
-            return (bool) $this->totp->verifyKeyNewer($admin->mfa_secret, $otp, (int) cache()->get("admin-otp-ts:{$admin->id}", 0), 1)
-                && $this->rememberOtp($admin);
-        }
-        $codes = $admin->mfa_recovery_codes ?? [];
-        foreach ($codes as $i => $hash) {
-            if (Hash::check(strtoupper($otp), $hash)) {
-                unset($codes[$i]);
-                $admin->forceFill(['mfa_recovery_codes' => array_values($codes)])->save();
-                Audit::log($admin, 'admin.recovery_code_used', null, ['remaining' => count($codes)]);
-
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /** Prevent replaying the same TOTP code within its time window. */
-    private function rememberOtp(AdminUser $admin): bool
-    {
-        cache()->put("admin-otp-ts:{$admin->id}", (int) floor(time() / 30), now()->addMinutes(5));
-
-        return true;
     }
 }

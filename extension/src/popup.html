@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Ashlab VPN</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="top">
+    <img src="../icons/32.png" alt="" width="20" height="20">
+    <span class="brand">Ashlab VPN</span>
+    <button id="settings-btn" class="icon-btn" hidden aria-label="Settings" title="Settings">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    </button>
+  </header>
+
+  <div id="error" class="banner error" role="alert" hidden></div>
+
+  <!-- Sign in -->
+  <section id="view-signin" hidden>
+    <h1>Sign in</h1>
+    <p class="muted">Enter the access code you were given.</p>
+    <form id="signin-form">
+      <label for="code" class="sr-only">Access code</label>
+      <input id="code" class="code-input" autocomplete="off" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" maxlength="40" required>
+      <button class="primary wide" id="signin-submit">Sign in</button>
+    </form>
+    <p class="fine">Your code isn't stored in the browser. Ashlab keeps no record of the sites you visit.</p>
+  </section>
+
+  <!-- Connect -->
+  <section id="view-main" hidden>
+    <div class="status" id="status">
+      <div class="dot" id="status-dot" aria-hidden="true"></div>
+      <div>
+        <div class="status-title" id="status-title">Not connected</div>
+        <div class="muted small" id="status-sub">Your browser uses your normal connection.</div>
+      </div>
+    </div>
+    <button id="toggle" class="primary wide big">Connect</button>
+    <div id="blocked" class="banner warn" hidden>Another extension is controlling Chrome's proxy settings. Turn it off to use Ashlab VPN.</div>
+    <p class="scope">Protects Chrome only. Other apps use your normal connection — use the Ashlab app to protect your whole device.</p>
+
+    <h2>Location</h2>
+    <input id="search" type="search" placeholder="Search countries or cities" aria-label="Search locations">
+    <ul id="locations" class="locations" aria-live="polite"><li class="muted small pad">Loading locations…</li></ul>
+  </section>
+
+  <!-- Settings -->
+  <section id="view-settings" hidden>
+    <button id="back" class="link">← Back</button>
+    <h1>Settings</h1>
+    <form id="settings-form">
+      <label class="switch-row">
+        <span><strong>Block WebRTC leaks</strong><br><span class="muted small">Stops sites from discovering your real IP through WebRTC (video calls still work through the VPN).</span></span>
+        <input type="checkbox" id="webrtc">
+      </label>
+      <label for="exclusions"><strong>Sites that skip the VPN</strong></label>
+      <p class="muted small">One domain per line, e.g. <code>mybank.com</code>. Subdomains are included.</p>
+      <textarea id="exclusions" rows="5" spellcheck="false" placeholder="mybank.com&#10;intranet.example.com"></textarea>
+      <div id="invalid" class="small error-text" hidden></div>
+      <button class="primary wide">Save</button>
+    </form>
+    <h2>Account</h2>
+    <dl class="account" id="account"><dt>Access</dt><dd>…</dd></dl>
+    <button id="signout" class="secondary wide">Sign out of this browser</button>
+  </section>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

@@ -9,7 +9,9 @@ with native apps and a Chrome extension. Architecture and decisions: [docs/archi
 |-------|-------|
 | 1 Architecture | Approved 2026-12-06 |
 | 2 VPN infrastructure & provisioning | **Built and tested in a lab; not yet deployed to AWS** (see [Phase 2 report](docs/phase-2-report.md)) |
-| 3 Laravel backend | Next |
+| 3 Laravel backend | Built, tested, deployed at https://vpn.ashlabtech.ng ([report](docs/phase-3-report.md)) |
+| 4 Admin dashboard | Built and tested; deploy with `deploy/hestia/deploy.sh` ([report](docs/phase-4-report.md)) |
+| 4b Chrome extension | Built and tested end-to-end; publish needs a Web Store account ([report](docs/phase-4b-report.md)) |
 
 ## Repository
 
@@ -19,6 +21,8 @@ infra/terraform/      Lightsail node module + per-node root module (local state 
 infra/ansible/        Node configuration: base hardening, nftables firewall, unbound DNS, TLS, proxy, agent
 infra/scripts/        provision-node.sh / decommission-node.sh
 tests/e2e/            netns-lab.sh — end-to-end test with real kernel WireGuard in network namespaces
+backend/              Laravel control plane: user/agent/admin APIs and the admin dashboard (/admin)
+extension/            Chrome MV3 extension (browser proxy)
 docs/                 Architecture, agent protocol, phase reports
 ```
 

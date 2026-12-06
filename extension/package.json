@@ -1,0 +1,13 @@
+{
+  "name": "ashlab-vpn-extension",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "build": "node scripts/build.mjs",
+    "e2e": "test/e2e/run.sh"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.2"
+  }
+}

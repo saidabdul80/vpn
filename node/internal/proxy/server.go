@@ -4,12 +4,19 @@
 // and the gateway resolves and dials destinations on the node, so DNS for
 // proxied requests never leaves the node.
 //
+// Phase 7: tokens may carry Threat Protection categories (blocked hostnames
+// get 403), and Double VPN entry tokens name a next hop: the gateway then
+// relays the request through that node's proxy instead of dialling the
+// destination, so the destination sees the exit node's address.
+//
 // Privacy: the gateway never logs destinations, hostnames or client IPs.
 package proxy
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -24,6 +31,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ashlabtech/ashlab-vpn/node/internal/blocklist"
 	"github.com/ashlabtech/ashlab-vpn/node/internal/netpolicy"
 	"github.com/ashlabtech/ashlab-vpn/node/internal/protocol"
 	"github.com/ashlabtech/ashlab-vpn/node/internal/token"
@@ -38,8 +46,12 @@ type Server struct {
 	DialTimeout time.Duration
 	IdleTimeout time.Duration
 	Logger      *slog.Logger
+	// NextHopTLS is the client TLS config for Double VPN hops (nil = system roots).
+	NextHopTLS *tls.Config
 
-	auth atomic.Pointer[authState]
+	auth       atomic.Pointer[authState]
+	blocklists atomic.Pointer[blocklist.Set]
+	blocked    atomic.Int64
 
 	mu    sync.Mutex
 	conns map[string]int
@@ -49,15 +61,22 @@ type Server struct {
 	dialer    *net.Dialer
 	transport *http.Transport
 	rp        *httputil.ReverseProxy
+	hopRP     *httputil.ReverseProxy
 }
+
+type hopKey struct{}
 
 type authState struct {
 	enabled     bool
 	verifier    *token.Verifier
 	revokedJTI  map[string]bool
 	revokedSubj map[string]int64
+	relaySrc    map[string]bool
 	maxConns    int
 }
+
+// BlockedHeader marks responses refused by Threat Protection so clients can explain them.
+const BlockedHeader = "X-Ashlab-Blocked"
 
 type counter struct{ rx, tx atomic.Int64 }
 
@@ -91,6 +110,11 @@ func New(serverID string, policy *netpolicy.Policy, logger *slog.Logger) *Server
 		},
 		Transport: s.transport,
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			if errors.Is(err, errHopBlocked) {
+				w.Header().Set(BlockedHeader, "threat-protection")
+				http.Error(w, "blocked by Ashlab Threat Protection", http.StatusForbidden)
+				return
+			}
 			if errors.Is(err, netpolicy.ErrForbidden) {
 				http.Error(w, "destination not allowed", http.StatusForbidden)
 				return
@@ -98,13 +122,47 @@ func New(serverID string, policy *netpolicy.Policy, logger *slog.Logger) *Server
 			http.Error(w, "bad gateway", http.StatusBadGateway)
 		},
 	}
+	// Plain-HTTP requests of Double VPN tokens are tunnelled through the next hop.
+	// Keep-alives are off so a connection is never reused across hops or users.
+	hopTransport := &http.Transport{
+		Proxy: nil,
+		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
+			hop, _ := ctx.Value(hopKey{}).(*token.Hop)
+			if hop == nil {
+				return nil, errors.New("no hop")
+			}
+			return s.dialHop(ctx, hop, addr)
+		},
+		DisableKeepAlives:     true,
+		ResponseHeaderTimeout: 60 * time.Second,
+	}
+	s.hopRP = &httputil.ReverseProxy{Rewrite: s.rp.Rewrite, Transport: hopTransport, ErrorHandler: s.rp.ErrorHandler}
 	s.auth.Store(&authState{})
+	s.blocklists.Store(blocklist.Empty())
 	return s
 }
 
+// SetBlocklists replaces the Threat Protection lists.
+func (s *Server) SetBlocklists(b *blocklist.Set) {
+	if b == nil {
+		b = blocklist.Empty()
+	}
+	s.blocklists.Store(b)
+}
+
+// BlockedTotal is the number of requests refused by Threat Protection since start
+// (an aggregate only: no hostnames or subjects are kept).
+func (s *Server) BlockedTotal() int64 { return s.blocked.Load() }
+
 // UpdateState applies proxy settings received from the control plane.
 func (s *Server) UpdateState(st protocol.ProxyState) error {
-	a := &authState{enabled: st.Enabled, revokedJTI: map[string]bool{}, revokedSubj: map[string]int64{}, maxConns: st.MaxConnsPerToken}
+	a := &authState{enabled: st.Enabled, revokedJTI: map[string]bool{}, revokedSubj: map[string]int64{}, relaySrc: map[string]bool{},
+		maxConns: st.MaxConnsPerToken}
+	for _, ip := range st.RelaySources {
+		if p := net.ParseIP(strings.TrimSpace(ip)); p != nil {
+			a.relaySrc[p.String()] = true
+		}
+	}
 	if a.maxConns <= 0 {
 		a.maxConns = defaultMaxConns
 	}
@@ -161,10 +219,20 @@ func (s *Server) authenticate(r *http.Request) (token.Claims, bool) {
 	if before, ok := a.revokedSubj[c.Subject]; ok && c.IssuedAt.Unix() < before {
 		return token.Claims{}, false
 	}
+	// Relay tokens are only honoured from Double VPN entry nodes.
+	if c.Relay {
+		host, _, err := net.SplitHostPort(r.RemoteAddr)
+		ip := net.ParseIP(host)
+		if err != nil || ip == nil || !a.relaySrc[ip.String()] {
+			return token.Claims{}, false
+		}
+	}
 	return c, true
 }
 
-func (s *Server) acquire(sub string) (*counter, bool) {
+// acquire reserves a connection slot. Relay traffic is not added to usage:
+// the entry node already counted it for the same subject.
+func (s *Server) acquire(sub string, relay bool) (*counter, bool) {
 	max := s.auth.Load().maxConns
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -172,6 +240,9 @@ func (s *Server) acquire(sub string) (*counter, bool) {
 		return nil, false
 	}
 	s.conns[sub]++
+	if relay {
+		return &counter{}, true
+	}
 	c := s.usage[sub]
 	if c == nil {
 		c = &counter{}
@@ -201,15 +272,33 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "proxy authentication required", http.StatusProxyAuthRequired)
 		return
 	}
-	ctr, ok := s.acquire(claims.Subject)
+	connKey := claims.Subject
+	if claims.Relay {
+		connKey = "relay:" + claims.Subject
+	}
+	ctr, ok := s.acquire(connKey, claims.Relay)
 	if !ok {
 		http.Error(w, "too many connections", http.StatusTooManyRequests)
 		return
 	}
-	defer s.release(claims.Subject)
+	defer s.release(connKey)
+
+	target := r.URL.Hostname()
+	if r.Method == http.MethodConnect {
+		target, _, _ = net.SplitHostPort(r.Host)
+	}
+	if len(claims.ThreatProtection) > 0 {
+		bl := s.blocklists.Load()
+		if bl.Blocked(target, bl.Mask(claims.ThreatProtection)) {
+			s.blocked.Add(1)
+			w.Header().Set(BlockedHeader, "threat-protection")
+			http.Error(w, "blocked by Ashlab Threat Protection", http.StatusForbidden)
+			return
+		}
+	}
 
 	if r.Method == http.MethodConnect {
-		s.handleConnect(w, r, ctr)
+		s.handleConnect(w, r, ctr, claims.Next)
 		return
 	}
 	if r.URL.Scheme != "http" {
@@ -218,10 +307,80 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Header.Del("Proxy-Authorization")
 	r.Body = &countingReader{r: r.Body, n: &ctr.tx}
+	if claims.Next != nil {
+		r = r.WithContext(context.WithValue(r.Context(), hopKey{}, claims.Next))
+		s.hopRP.ServeHTTP(&countingWriter{ResponseWriter: w, n: &ctr.rx}, r)
+		return
+	}
 	s.rp.ServeHTTP(&countingWriter{ResponseWriter: w, n: &ctr.rx}, r)
 }
 
-func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request, ctr *counter) {
+// errHopRefused is returned when the next hop answered CONNECT with a non-200 status.
+type errHopRefused struct{ status int }
+
+func (e errHopRefused) Error() string { return "next hop refused: " + strconv.Itoa(e.status) }
+
+// dialHop opens a TLS connection to the next proxy and asks it to CONNECT to addr.
+func (s *Server) dialHop(ctx context.Context, hop *token.Hop, addr string) (net.Conn, error) {
+	raw, err := s.dialer.DialContext(ctx, "tcp", net.JoinHostPort(hop.Host, strconv.Itoa(hop.Port)))
+	if err != nil {
+		return nil, err
+	}
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	if s.NextHopTLS != nil {
+		cfg = s.NextHopTLS.Clone()
+	}
+	cfg.ServerName = hop.Host
+	cfg.NextProtos = []string{"http/1.1"}
+	tc := tls.Client(raw, cfg)
+	if dl, ok := ctx.Deadline(); ok {
+		_ = tc.SetDeadline(dl)
+	}
+	fail := func(err error) (net.Conn, error) { _ = tc.Close(); return nil, err }
+	if err := tc.HandshakeContext(ctx); err != nil {
+		return fail(err)
+	}
+	auth := base64.StdEncoding.EncodeToString([]byte("relay:" + hop.Token))
+	if _, err := io.WriteString(tc, "CONNECT "+addr+" HTTP/1.1\r\nHost: "+addr+"\r\nProxy-Authorization: Basic "+auth+"\r\n\r\n"); err != nil {
+		return fail(err)
+	}
+	br := bufio.NewReader(tc)
+	resp, err := http.ReadResponse(br, &http.Request{Method: http.MethodConnect})
+	if err != nil {
+		return fail(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		if resp.StatusCode == http.StatusForbidden {
+			if resp.Header.Get(BlockedHeader) != "" {
+				return fail(errHopBlocked)
+			}
+			return fail(netpolicy.ErrForbidden)
+		}
+		return fail(errHopRefused{resp.StatusCode})
+	}
+	_ = tc.SetDeadline(time.Time{})
+	return &bufferedConn{Conn: tc, r: br}, nil
+}
+
+var errHopBlocked = errors.New("blocked by threat protection at next hop")
+
+type bufferedConn struct {
+	net.Conn
+	r *bufio.Reader
+}
+
+func (b *bufferedConn) Read(p []byte) (int, error) { return b.r.Read(p) }
+
+// CloseWrite half-closes the TLS stream so the far side sees EOF.
+func (b *bufferedConn) CloseWrite() error {
+	if tc, ok := b.Conn.(*tls.Conn); ok {
+		return tc.CloseWrite()
+	}
+	return b.Conn.Close()
+}
+
+func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request, ctr *counter, hop *token.Hop) {
 	host, port, err := net.SplitHostPort(r.Host)
 	if err != nil || host == "" {
 		http.Error(w, "bad CONNECT target", http.StatusBadRequest)
@@ -233,9 +392,18 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request, ctr *coun
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), s.DialTimeout)
 	defer cancel()
-	upstream, err := s.dialer.DialContext(ctx, "tcp", net.JoinHostPort(host, port))
+	var upstream net.Conn
+	if hop != nil {
+		upstream, err = s.dialHop(ctx, hop, net.JoinHostPort(host, port))
+	} else {
+		upstream, err = s.dialer.DialContext(ctx, "tcp", net.JoinHostPort(host, port))
+	}
 	if err != nil {
-		if errors.Is(err, netpolicy.ErrForbidden) {
+		if errors.Is(err, errHopBlocked) {
+			s.blocked.Add(1)
+			w.Header().Set(BlockedHeader, "threat-protection")
+			http.Error(w, "blocked by Ashlab Threat Protection", http.StatusForbidden)
+		} else if errors.Is(err, netpolicy.ErrForbidden) {
 			http.Error(w, "destination not allowed", http.StatusForbidden)
 		} else {
 			http.Error(w, "bad gateway", http.StatusBadGateway)

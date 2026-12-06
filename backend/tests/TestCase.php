@@ -32,6 +32,7 @@ abstract class TestCase extends BaseTestCase
             'ashlab.agent.proxy_secret' => 'test-proxy-secret',
             'ashlab.agent.trusted_proxies' => ['127.0.0.1'],
             'cache.default' => 'array',
+            'ashlab.verify.network_probes' => false,
         ]);
         app(AgentCertificates::class)->init();
     }

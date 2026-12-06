@@ -11,7 +11,7 @@ class Server extends Model
 {
     public const STATUSES = ['provisioning', 'verifying', 'active', 'degraded', 'maintenance', 'disabled', 'decommissioned'];
 
-    protected $fillable = ['hostname', 'city_id', 'provider', 'provider_region', 'ipv4', 'status', 'wg_port',
+    protected $fillable = ['hostname', 'city_id', 'provider', 'provider_region', 'provider_zone', 'bundle_id', 'ipv4', 'status', 'wg_port',
         'wg_address', 'proxy_port', 'proxy_enabled', 'capacity_peers', 'features'];
 
     protected $hidden = ['agent_cert_fingerprint'];

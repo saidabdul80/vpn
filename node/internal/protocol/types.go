@@ -61,6 +61,20 @@ type ProxyState struct {
 	RevokedJTIs      []string         `json:"revoked_jtis"`
 	RevokedSubjects  []RevokedSubject `json:"revoked_subjects"`
 	MaxConnsPerToken int              `json:"max_conns_per_token,omitempty"`
+	// Blocklists are the Threat Protection lists the node should hold. The
+	// agent downloads each version from the control plane (GET /blocklists/{category}).
+	Blocklists []Blocklist `json:"blocklists,omitempty"`
+	// RelaySources are the public IPv4 addresses of Double VPN entry nodes
+	// allowed to present relay tokens to this (exit) node.
+	RelaySources []string `json:"relay_sources,omitempty"`
+}
+
+// Blocklist identifies one compiled category list. Version is the lowercase
+// hex SHA-256 of the file content, so the agent can verify the download.
+type Blocklist struct {
+	Category string `json:"category"`
+	Version  string `json:"version"`
+	Entries  int    `json:"entries"`
 }
 
 // RevokedSubject invalidates every token for Subject issued before Before (unix seconds).

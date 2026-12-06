@@ -9,6 +9,7 @@ use App\Models\Connection;
 use App\Models\Device;
 use App\Models\SecurityEvent;
 use App\Models\Server;
+use App\Services\Audit;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -37,5 +38,14 @@ class OverviewController extends Controller
     public function securityEvents(): JsonResponse
     {
         return response()->json(SecurityEvent::orderByDesc('id')->paginate(100));
+    }
+
+    public function resolveSecurityEvent(Request $request, SecurityEvent $securityEvent): JsonResponse
+    {
+        abort_if($securityEvent->resolved_at !== null, 409, 'Already resolved.');
+        $securityEvent->forceFill(['resolved_at' => now(), 'resolved_by' => $request->user()->id])->save();
+        Audit::log($request->user(), 'security_event.resolved', $securityEvent);
+
+        return response()->json($securityEvent);
     }
 }

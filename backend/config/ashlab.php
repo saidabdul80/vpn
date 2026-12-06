@@ -46,4 +46,41 @@ return [
         'heartbeat_stale_seconds' => 120,
         'idle_connection_minutes' => 10,
     ],
+
+    'admin' => [
+        // Comma-separated IPs/CIDRs allowed to reach the dashboard and admin API. Empty = no restriction.
+        'ip_allowlist' => array_values(array_filter(array_map('trim', explode(',', (string) env('ASHLAB_ADMIN_IP_ALLOWLIST', ''))))),
+        // Dashboard sessions end this many minutes after login, however active the admin is.
+        'session_max_minutes' => (int) env('ASHLAB_ADMIN_SESSION_MAX_MINUTES', 480),
+    ],
+
+    'verify' => [
+        // Probe DNS and the proxy port from the control plane during "verify".
+        'network_probes' => (bool) env('ASHLAB_VERIFY_NETWORK_PROBES', true),
+    ],
+
+    'provisioner' => [
+        // manual: the dashboard shows the command to run on the ops host.
+        // automatic: a queue worker runs Terraform + Ansible (needs AWS credentials on that worker).
+        'mode' => env('ASHLAB_PROVISIONER', 'manual'),
+        'queue' => env('ASHLAB_PROVISIONER_QUEUE', 'provisioning'),
+        'repo_path' => env('ASHLAB_REPO_PATH', base_path('..')),
+        // Passed to the scripts. AWS credentials come from the worker's own environment/profile.
+        'env' => [
+            'ASHLAB_KEY_PAIR' => env('ASHLAB_KEY_PAIR'),
+            'ASHLAB_SSH_KEY' => env('ASHLAB_SSH_KEY'),
+            'ASHLAB_SSH_ALLOWED' => env('ASHLAB_SSH_ALLOWED'),
+            'ASHLAB_ACME_EMAIL' => env('ASHLAB_ACME_EMAIL'),
+            'ASHLAB_TF_STATE_DIR' => env('ASHLAB_TF_STATE_DIR'),
+            'ASHLAB_TLS_MODE' => env('ASHLAB_TLS_MODE'),
+            'AWS_PROFILE' => env('ASHLAB_AWS_PROFILE'),
+        ],
+    ],
+
+    'extension' => [
+        // Built by deploy.sh from extension/; served to signed-in customers.
+        'zip' => env('ASHLAB_EXTENSION_ZIP', storage_path('app/private/extension/ashlab-vpn-chrome.zip')),
+        // Set once the extension is published; the account page then links to the store instead.
+        'store_url' => env('ASHLAB_EXTENSION_STORE_URL'),
+    ],
 ];

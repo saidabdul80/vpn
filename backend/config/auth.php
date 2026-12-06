@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\AccessCode;
 use App\Models\AdminUser;
 
 return [
@@ -47,6 +48,12 @@ return [
             'driver' => 'session',
             'provider' => 'users',
         ],
+
+        // Customer web account area (signed in with an access code).
+        'portal' => [
+            'driver' => 'session',
+            'provider' => 'access_codes',
+        ],
     ],
 
     /*
@@ -70,6 +77,11 @@ return [
         'users' => [
             'driver' => 'eloquent',
             'model' => env('AUTH_MODEL', AdminUser::class),
+        ],
+
+        'access_codes' => [
+            'driver' => 'eloquent',
+            'model' => AccessCode::class,
         ],
 
         // 'users' => [

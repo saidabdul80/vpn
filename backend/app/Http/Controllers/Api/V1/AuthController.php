@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\AccessCode;
 use App\Models\Device;
+use App\Models\DeviceLinkToken;
 use App\Models\RefreshToken;
 use App\Models\SecurityEvent;
 use App\Services\AccessCodes;
@@ -49,6 +50,37 @@ class AuthController extends Controller
         }
         RateLimiter::clear($ipKey.':min');
 
+        return $this->registerDevice($code, $data);
+    }
+
+    /**
+     * Sign a device in with a one-time link token created in the web account area
+     * (e.g. "Connect this browser"), so the access code does not have to be typed again.
+     */
+    public function link(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'link_token' => ['required', 'string', 'max:80'],
+            'device_name' => ['required', 'string', 'max:64'],
+            'platform' => ['required', Rule::in(Device::PLATFORMS)],
+            'app_version' => ['nullable', 'string', 'max:32'],
+            'wg_public_key' => ['nullable', 'string', 'regex:/^[A-Za-z0-9+\/]{43}=$/'],
+        ]);
+        // Atomically consume the token so it works exactly once.
+        $hash = hash('sha256', $data['link_token']);
+        $consumed = DeviceLinkToken::where('token_hash', $hash)->whereNull('used_at')->where('expires_at', '>', now())
+            ->update(['used_at' => now()]);
+        $link = $consumed ? DeviceLinkToken::where('token_hash', $hash)->first() : null;
+        $code = $link ? AccessCode::find($link->access_code_id) : null;
+        if (! $code || ! $code->isUsable()) {
+            return response()->json(['message' => 'This sign-in link has expired. Try again from your account page.'], 401);
+        }
+
+        return $this->registerDevice($code, $data);
+    }
+
+    private function registerDevice(AccessCode $code, array $data): JsonResponse
+    {
         if (! empty($data['wg_public_key']) && Device::where('wg_public_key', $data['wg_public_key'])->exists()) {
             return response()->json(['message' => 'This WireGuard key is already registered.'], 409);
         }

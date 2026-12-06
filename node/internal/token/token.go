@@ -1,11 +1,17 @@
 // Package token verifies (and, for the control plane and tests, issues)
 // short-lived browser proxy tokens. Tokens are PASETO v4.public (Ed25519)
-// with claims: jti, sub (device id), aud (server id), iat, nbf, exp.
+// with claims: jti, sub (device id), aud (server id), iat, nbf, exp, and the
+// optional Phase 7 claims:
+//
+//	tp  []string  Threat Protection categories to block for this token
+//	nx  {h,p,t}   Double VPN: forward everything to proxy h:p with token t
+//	rl  bool      relay token: only valid from an entry node (see ProxyState.RelaySources)
 package token
 
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"time"
 
 	"aidanwoods.dev/go-paseto"
@@ -26,7 +32,25 @@ type Claims struct {
 	Audience  string
 	IssuedAt  time.Time
 	ExpiresAt time.Time
+	// ThreatProtection lists blocklist categories to enforce (empty = off).
+	ThreatProtection []string
+	// Next is set for Double VPN entry tokens: traffic is relayed through this proxy.
+	Next *Hop
+	// Relay marks a token an entry node presents to the exit node.
+	Relay bool
 }
+
+// Hop is the next proxy in a Double VPN chain.
+type Hop struct {
+	Host  string `json:"h"`
+	Port  int    `json:"p"`
+	Token string `json:"t"`
+}
+
+var (
+	categoryRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
+	hostRe     = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
+)
 
 // Verifier checks tokens against a set of public keys for one server.
 type Verifier struct {
@@ -94,12 +118,50 @@ func claimsOf(t *paseto.Token) (Claims, error) {
 	if c.ExpiresAt, err = t.GetExpiration(); err != nil {
 		return c, ErrInvalid
 	}
+	// Optional claims: absent is fine, present-but-malformed rejects the token.
+	if _, ok := t.Claims()["tp"]; ok {
+		if err := t.Get("tp", &c.ThreatProtection); err != nil || len(c.ThreatProtection) > 16 {
+			return c, ErrInvalid
+		}
+		for _, cat := range c.ThreatProtection {
+			if !categoryRe.MatchString(cat) {
+				return c, ErrInvalid
+			}
+		}
+	}
+	if _, ok := t.Claims()["nx"]; ok {
+		var h Hop
+		if err := t.Get("nx", &h); err != nil || !hostRe.MatchString(h.Host) || h.Port < 1 || h.Port > 65535 || h.Token == "" {
+			return c, ErrInvalid
+		}
+		c.Next = &h
+	}
+	if _, ok := t.Claims()["rl"]; ok {
+		if err := t.Get("rl", &c.Relay); err != nil {
+			return c, ErrInvalid
+		}
+	}
+	if c.Relay && c.Next != nil {
+		return c, ErrInvalid // relays are never chained further
+	}
 	return c, nil
 }
 
 // Issue signs a token. Used by the lab control plane and tests; the production
 // issuer is the Laravel API (paragonie/paseto), which must produce identical claims.
 func Issue(secretKeyHex, jti, subject, serverID string, issuedAt time.Time, ttl time.Duration) (string, error) {
+	return IssueWith(secretKeyHex, jti, subject, serverID, issuedAt, ttl, Options{})
+}
+
+// Options are the optional claims of IssueWith.
+type Options struct {
+	ThreatProtection []string
+	Next             *Hop
+	Relay            bool
+}
+
+// IssueWith signs a token with optional Phase 7 claims.
+func IssueWith(secretKeyHex, jti, subject, serverID string, issuedAt time.Time, ttl time.Duration, o Options) (string, error) {
 	sk, err := paseto.NewV4AsymmetricSecretKeyFromHex(secretKeyHex)
 	if err != nil {
 		return "", err
@@ -111,6 +173,21 @@ func Issue(secretKeyHex, jti, subject, serverID string, issuedAt time.Time, ttl 
 	t.SetIssuedAt(issuedAt)
 	t.SetNotBefore(issuedAt.Add(-30 * time.Second))
 	t.SetExpiration(issuedAt.Add(ttl))
+	if len(o.ThreatProtection) > 0 {
+		if err := t.Set("tp", o.ThreatProtection); err != nil {
+			return "", err
+		}
+	}
+	if o.Next != nil {
+		if err := t.Set("nx", o.Next); err != nil {
+			return "", err
+		}
+	}
+	if o.Relay {
+		if err := t.Set("rl", true); err != nil {
+			return "", err
+		}
+	}
 	return t.V4Sign(sk, nil), nil
 }
 

@@ -1,0 +1,46 @@
+:root { color-scheme: light dark; --bg: #fff; --fg: #0f172a; --muted: #64748b; --line: #e2e8f0; --soft: #f1f5f9;
+  --brand: #1f57cf; --brand-hover: #1b46a6; --good: #16a34a; --warn-bg: #fffbeb; --warn-fg: #92400e; --err-bg: #fef2f2; --err-fg: #991b1b; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0f172a; --fg: #e2e8f0; --muted: #94a3b8; --line: #1e293b; --soft: #1e293b; --brand: #3b82f6; --brand-hover: #2563eb;
+    --good: #22c55e; --warn-bg: #422006; --warn-fg: #fde68a; --err-bg: #450a0a; --err-fg: #fecaca; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; width: 360px; min-height: 420px; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--fg); }
+section { padding: 4px 16px 16px; }
+h1 { font-size: 18px; margin: 8px 0 4px; }
+h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 18px 0 8px; }
+.top { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.brand { font-weight: 600; flex: 1; }
+.muted { color: var(--muted); } .small { font-size: 12px; } .fine { font-size: 12px; color: var(--muted); margin-top: 16px; }
+.pad { padding: 10px 4px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+button { font: inherit; cursor: pointer; border-radius: 8px; border: 0; padding: 9px 14px; }
+button:disabled { opacity: .6; cursor: default; }
+button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.primary { background: var(--brand); color: #fff; font-weight: 600; } .primary:hover:not(:disabled) { background: var(--brand-hover); }
+.secondary { background: var(--soft); color: var(--fg); border: 1px solid var(--line); }
+.danger { background: #dc2626; color: #fff; font-weight: 600; }
+.wide { width: 100%; } .big { padding: 12px; font-size: 15px; margin-top: 12px; }
+.link { background: none; color: var(--brand); padding: 8px 0; }
+.icon-btn { background: none; color: var(--muted); padding: 4px; } .icon-btn:hover { color: var(--fg); }
+input, textarea { width: 100%; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; }
+textarea { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; resize: vertical; }
+.code-input { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; text-transform: uppercase; margin: 12px 0; text-align: center; }
+.banner { margin: 10px 16px 0; padding: 8px 11px; border-radius: 8px; font-size: 13px; }
+.banner.error { background: var(--err-bg); color: var(--err-fg); } .banner.warn { background: var(--warn-bg); color: var(--warn-fg); margin: 10px 0 0; }
+.error-text { color: var(--err-fg); margin-top: 6px; }
+.status { display: flex; align-items: center; gap: 12px; padding: 14px 2px 2px; }
+.dot { width: 14px; height: 14px; border-radius: 50%; background: var(--muted); flex: none; box-shadow: 0 0 0 4px var(--soft); }
+.status.on .dot { background: var(--good); box-shadow: 0 0 0 4px color-mix(in srgb, var(--good) 25%, transparent); }
+.status-title { font-weight: 600; font-size: 16px; }
+.scope { font-size: 12px; color: var(--muted); margin: 10px 0 0; }
+.locations { list-style: none; margin: 8px 0 0; padding: 0; max-height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; }
+.locations li + li { border-top: 1px solid var(--line); }
+.loc { display: flex; align-items: center; gap: 10px; width: 100%; background: none; color: var(--fg); text-align: left; border-radius: 0; padding: 9px 11px; }
+.loc:hover { background: var(--soft); } .loc.current { background: color-mix(in srgb, var(--brand) 12%, transparent); }
+.loc .flag { font-size: 18px; width: 22px; text-align: center; } .loc .name { flex: 1; } .loc .meta { font-size: 12px; color: var(--muted); }
+.switch-row { display: flex; gap: 12px; align-items: flex-start; margin: 8px 0 16px; }
+.switch-row input { width: auto; margin-top: 3px; }
+.account { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0 0 12px; font-size: 13px; }
+.account dt { color: var(--muted); } .account dd { margin: 0; text-align: right; }
+code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
